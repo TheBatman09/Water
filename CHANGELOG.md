@@ -1,5 +1,11 @@
 # Water changelog
 
+## 0.3.1 - all pipelines for new Native players, false shader warning fixed
+
+- **System, Shader replacements:** the launcher said that files differ from the bundled shader pack on every PC, since 0.2.0. One of the 212 files was missing from its list. The files were always right, and the check finds real changes again.
+- **Native mode:** the full list of the engine's pipelines (104,300, from Tequila v0.8.1) is now in the program. 0.3.0 only had a short one, so a PC without earlier plays prepared the 2,682 compute pipelines before the first session and had to make the rest while playing. The first preparation takes longer now; that is right.
+- Nothing else changed in the classic engine or the shaders.
+
 ## 0.3.0 - Native mode (experimental) and smoother driving
 
 Install into a new folder. The shader translator and the shader pack of the classic mode are the same as in 0.2.0.

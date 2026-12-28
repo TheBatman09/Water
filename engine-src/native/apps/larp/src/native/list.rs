@@ -504,8 +504,8 @@ mod tests {
         assert!(more.len() > 600);
         if let Some(given) = crate::native::given_list().unwrap() {
             let given: HashSet<Record> = clean(&given).unwrap().into_iter().collect();
-            // (Water's carries these alone: the list of Tequila's releases is not public.)
-            assert!(given.len() >= more.len() && more.iter().all(|record| given.contains(record)));
+            // (Water's: a short list would pass for a whole one, and whoever never played would have thousands compiled in the middle of play.)
+            assert!(given.len() > 100_000 && more.iter().all(|record| given.contains(record)));
         }
     }
 

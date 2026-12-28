@@ -4,6 +4,7 @@ Experimental and off by default. It makes a Windows program of the game, and the
 
 - `native/`: the game's program (`tequila_native.dll`) and what makes it (`tequila-native.exe`). A workspace of its own.
 - `apps/larp`: `water-native.exe`. It carries both, makes what is missing, starts the game and stays until it is over. `water.exe` starts it when `LARP_ENGINE=native` (`../apps/larp/src/native_mode.rs`); its exit code 111 means "start the classic mode".
+- `apps/larp/src/native/engine.pipelines.gz`: the engine's 104,300 pipelines as Tequila's releases carry them (hashes of programs, and states; none of the programs). Build with `TEQUILA_NATIVE_LIST` set to it, or a first session has only those of compute before play.
 - `crates/larp-pack`, `crates/larp-archive`, `crates/larp-shader`, `shaders`: the maker of `render.pack`, with Tequila's translator. Apart from Water's own, so the classic mode and its shader cache do not change.
 - `crates/larp-gpu`, `crates/larp-hle`, `crates/larp-game`: only the files that the above include by path.
 

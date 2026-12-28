@@ -2,7 +2,7 @@
 
 Water is free and open-source software distributed under the GNU General Public License v3.0 or later ([LICENSE](LICENSE)).
 
-**Water 0.3.0** is a custom port (fork) of **VODKA** v0.8.1 by **skuza**. It adds selected changes from VODKA v0.9.0 to v0.9.2, texture, memory and stability work from **Tequila** v0.5.0 to v0.8.1 by **recompdev** (Xmarc), VRAM-aware presets, a new launcher interface, and an experimental Native mode from Tequila v0.8.1. Water 0.1.0 was a fork of Tequila v0.4.3. Water is not affiliated with skuza, recompdev, Rockstar Games or Take-Two Interactive.
+**Water 0.3.1** is a custom port (fork) of **VODKA** v0.8.1 by **skuza**. It adds selected changes from VODKA v0.9.0 to v0.9.2, texture, memory and stability work from **Tequila** v0.5.0 to v0.8.1 by **recompdev** (Xmarc), VRAM-aware presets, a new launcher interface, and an experimental Native mode from Tequila v0.8.1. Water 0.1.0 was a fork of Tequila v0.4.3. Water is not affiliated with skuza, recompdev, Rockstar Games or Take-Two Interactive.
 
 VODKA, Tequila and Water build upon and adapt code and fixes from the following upstream open-source projects and community contributors:
 

@@ -736,9 +736,7 @@ fn given_list() -> Result<Option<Vec<u8>>> {
 /// Has the list of pipelines made from the one this program carries and those of earlier runs. (That it cannot be is no reason for anything: the program
 /// does without.)
 fn make_list(folder: &Path, game: &Path, from: &[PathBuf]) {
-    // (Water's: the list carried is a short one, of what others lack. Alone it would pass for a whole one, and the first session would do without the rest.)
-    let given = parts::GIVEN.as_ref().filter(|_| from.iter().any(|list| list.is_file()));
-    match making::list(folder, game, from, given) {
+    match making::list(folder, game, from, parts::GIVEN.as_ref()) {
         Ok(None) => {}
         Ok(Some(what)) => println!("native         made {}: {what}", making::LIST),
         Err(why) => println!("native         no list of pipelines: {why:#}"),

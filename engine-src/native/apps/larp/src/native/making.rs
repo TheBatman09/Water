@@ -370,6 +370,18 @@ mod tests {
         assert!(STEPS.iter().all(|step| step.file != LIST));
     }
 
+    /// Water's: whoever never played has the whole list before the first session too.
+    #[test]
+    fn a_first_start_without_earlier_runs_has_the_whole_list() {
+        let Some(given) = super::super::parts::GIVEN.as_ref() else { return };
+        let at = Scratch::new("first");
+        let game = at.0.join("game.exe");
+        std::fs::write(&game, "game").unwrap();
+        let made = list(&at.0, &game, &[], Some(given)).unwrap().unwrap();
+        let count: usize = made.split(' ').next().unwrap().parse().unwrap();
+        assert!(count > 100_000 && at.0.join(LIST).is_file(), "{made}");
+    }
+
     #[test]
     fn the_list_this_program_carries_is_there_at_the_first_start() {
         let at = Scratch::new("given");

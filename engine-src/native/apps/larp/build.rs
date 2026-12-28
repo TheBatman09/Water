@@ -12,7 +12,8 @@ fn main() {
 /// `native/`, go into the program deflated, with their BLAKE3; a native start writes them to
 /// `native\` beside itself (`src/native/parts.rs`). Without the variable none are carried; with
 /// it, one that is missing fails the build. `TEQUILA_NATIVE_LIST=<file>`: the same for a list of
-/// the engine's pipelines that `tequila pipeline-list --carry` made; those met since, in
+/// the engine's pipelines that `tequila pipeline-list --carry` made (Water's: `src/native/engine.pipelines.gz`,
+/// the one of Tequila's releases, from its v0.8.1); those met since, in
 /// `src/native/more.pipelines`, go with it. `TEQUILA_NATIVE_D3D12=<file>`:
 /// the same for Microsoft's `D3D12Core.dll`, for an install whose own is missing. From Darner's `build.rs`
 /// (GPL-3.0-or-later).
@@ -26,6 +27,11 @@ fn bundle_native() {
         use std::io::Write;
         println!("cargo:rerun-if-changed={}", file.display());
         let mut bytes = std::fs::read(file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+        if file.extension().is_some_and(|e| e == "gz") {
+            let mut plain = Vec::new();
+            std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&bytes[..]), &mut plain).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+            bytes = plain;
+        }
         if name == "render.pipelines" {
             println!("cargo:rerun-if-changed={MORE}");
             let more = std::fs::read(MORE).unwrap_or_else(|e| panic!("{MORE}: {e}"));

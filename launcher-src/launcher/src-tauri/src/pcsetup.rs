@@ -79,8 +79,11 @@ fn shader_fingerprint_with<'a>(
 }
 
 fn bundled_names() -> Vec<&'static str> {
-    // RELEASE_SHADERS is emitted sorted and lowercased by build.rs.
-    RELEASE_SHADERS.to_vec()
+    // The pinned digest has the guarded variant too, which build.rs does not list (it is in a folder of its own).
+    let mut names = RELEASE_SHADERS.to_vec();
+    names.push(SHADOW_OD);
+    names.sort_unstable();
+    names
 }
 
 fn bundled_fingerprint(dir: &Path) -> Result<String> {
@@ -766,12 +769,12 @@ mod shared_tests {
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shader-replace");
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path().join("shader-replace");
-        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(dir.join("nvidia-od")).unwrap();
         let mut config = Config::default();
         config.paths.shader_replace.clear();
         let mut skipped = Vec::new();
-        for name in RELEASE_SHADERS.iter().copied() {
-            if matches!(name.rsplit('.').next(), Some("dxil" | "views" | "interface")) {
+        for name in bundled_names() {
+            if embedded(name).is_none() {
                 fs::copy(source.join(name), dir.join(name)).unwrap();
             } else {
                 skipped.push(name);
@@ -1112,15 +1115,18 @@ mod shared_tests {
     fn bundled_integrity_errors_never_offer_cleanup_or_restrict_custom_packs() {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path().join("shader-replace");
-        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(dir.join("nvidia-od")).unwrap();
         let mut config = Config::default();
         config.paths.shader_replace.clear();
-        for name in RELEASE_SHADERS.iter().copied() {
+        for name in bundled_names() {
             fs::write(dir.join(name), b"fixture").unwrap();
         }
         let check = check_shader_replace(&config, temp.path());
         assert_eq!(check.status, Status::Bad);
         assert!(check.fix.is_none() && check.detail.contains("differ"));
+        // Without the guarded variant the pack is not whole: it is part of the pinned digest.
+        fs::remove_file(dir.join(SHADOW_OD)).unwrap();
+        assert!(check_shader_replace(&config, temp.path()).detail.contains(SHADOW_OD));
         let missing = RELEASE_SHADERS[0];
         fs::remove_file(dir.join(missing)).unwrap();
         assert!(check_shader_replace(&config, temp.path()).detail.contains(missing));

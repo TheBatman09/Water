@@ -1,4 +1,4 @@
-# Water 0.3.0
+# Water 0.3.1
 
 Water is a custom port (fork) of VODKA 0.8.1 by skuza (its own page is offline now) for Windows, with selected fixes from VODKA 0.9.0 to 0.9.2 and from [Tequila](https://github.com/recompdev/tequila) 0.5.0 to 0.8.1. It is made for NVIDIA RTX cards from 6 GB to 12 GB and more. It is an unofficial community project and is not affiliated with Rockstar Games or Take-Two Interactive.
 
@@ -6,6 +6,11 @@ Water is a custom port (fork) of VODKA 0.8.1 by skuza (its own page is offline n
 > Water is free and open-source software licensed under the GNU General Public License v3.0 or later ([LICENSE](LICENSE)).
 > Its engine is a fork of **VODKA** by **skuza**, with work from **Tequila** by **recompdev** (Xmarc). See [ATTRIBUTION.md](ATTRIBUTION.md) for all upstream projects and contributors.
 > **No game files, copyrighted game assets, or proprietary NVIDIA/AMD/Intel/Microsoft runtime DLLs are distributed in this repository or its releases.**
+
+## What is new in 0.3.1
+
+- **False shader warning fixed.** In 0.2.0 and 0.3.0 the System page said "Shader replacements: Fix needed" on every PC, although the files were fine.
+- **Native mode: all pipelines before the first play.** In 0.3.0, PCs without earlier plays only prepared 2,682 of about 104,000 pipelines, and the rest came while playing, with stutters.
 
 ## What is new in 0.3.0
 
@@ -110,7 +115,7 @@ Native mode (from `engine-src\native\`, three steps in this order; the last prog
 ```powershell
 $env:CARGO_TARGET_DIR = "$PWD\target"
 $env:TEQUILA_NATIVE_DIR = "$PWD\target\x86_64-pc-windows-msvc\release"
-$env:TEQUILA_NATIVE_LIST = "$PWD\apps\larp\src\native\more.pipelines"
+$env:TEQUILA_NATIVE_LIST = "$PWD\apps\larp\src\native\engine.pipelines.gz"
 cd native
 cargo build --release --locked -p tequila-game --lib --target x86_64-pc-windows-msvc
 cargo build --release --locked -p tequila-game --bin tequila-native --target x86_64-pc-windows-msvc
