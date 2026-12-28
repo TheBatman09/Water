@@ -139,7 +139,7 @@ fn target_for(budget: u64, headroom: u64) -> u64 {
 #[cfg(test)]
 thread_local! {
     // Exercise real budget consumers without changing the process-wide FG settings.
-    pub(super) static TEST_GENERATED_EACH: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+    pub(crate) static TEST_GENERATED_EACH: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
 }
 
 /// Water: whether a card with `budget` bytes keeps [`fg_headroom`] free.

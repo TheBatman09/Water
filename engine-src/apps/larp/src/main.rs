@@ -17,6 +17,7 @@ mod mods;
 mod pieces;
 mod rain;
 mod record_room;
+mod native_mode;
 mod run;
 mod shader;
 mod subrender;
@@ -452,6 +453,19 @@ fn main() -> Result<()> {
             card_budget,
             title_args,
         } => {
+            if execute {
+                let native = native_mode::Run {
+                    game: &exe,
+                    series_s: matches!(console, Console::SeriesS),
+                    stream_budget,
+                    card_budget,
+                    arguments: &title_args,
+                };
+                if let Some(code) = native_mode::run(&native) {
+                    larp_core::logging::flush();
+                    std::process::exit(code);
+                }
+            }
             // Mods load before the title is mapped and started, as LarpCity's do.
             if execute {
                 mods::start_ultrawide(exe.parent());

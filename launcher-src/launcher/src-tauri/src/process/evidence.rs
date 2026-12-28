@@ -105,6 +105,8 @@ impl ArchiveFailure {
 pub(super) struct Diagnostics {
     /// The most recent Rust panic. Earlier panics may have been caught.
     pub(super) panic: Option<String>,
+    /// What the program said it ended for (`Error: …`, its last line of that kind).
+    pub(super) error: Option<String>,
     /// The latest runtime fault header and any following title output.
     pub(super) fault: Vec<String>,
     pub(super) terminal: Option<StartupError>,
@@ -130,6 +132,9 @@ impl Diagnostics {
         }
         if let Some(at) = lower.find("panicked at ") {
             self.panic = Some(line.text[at..].trim().to_owned());
+        }
+        if let Some(why) = line.text.strip_prefix("Error: ").map(str::trim).filter(|why| !why.is_empty()) {
+            self.error = Some(why.to_owned());
         }
         let trimmed = lower.trim();
         let import_trap = kind == Kind::Play && trapped_import(&line.text).is_some();

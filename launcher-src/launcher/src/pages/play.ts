@@ -1,5 +1,5 @@
 import { backendText } from '../backend-text'
-import { defaultUpscalerMode, icons, outputSize } from '../controls'
+import { defaultUpscalerMode, icons, launchFields, outputSize } from '../controls'
 import { updateFrameMetrics } from '../frameMetrics'
 import { activeConsoleProfile, graphicsPresets, matchesPreset, presetHint } from '../graphics-presets'
 import { renderPlayProfiles } from '../profiles'
@@ -24,7 +24,7 @@ import { measuredSpeed, noteRunSpeed, startRunSpeed } from '../run-speed'
 import { ShaderStats } from '../shaderStats'
 import { state } from '../state'
 import { type LogLine, type ProcessKind } from '../types'
-import { esc } from '../ui'
+import { esc, renderSwitch } from '../ui'
 import { type Page, views } from '../views'
 import { consoleField } from './settings/presets'
 import { firstRunPlayHint, firstRunReady, firstRunSubtitle, renderFirstRunSetup, updateFirstRunActions } from './first-run'
@@ -209,6 +209,17 @@ function renderQuality(): string {
     <p class="section-note">${current ? esc(presetHint(current)) : pending ? tx('Checking…') : tx('Custom')}<br>${esc(graphicsSummary())}</p>`
 }
 
+/** The Native mode, where everybody sees it. The same switch as in Settings, Advanced: `data-option` saves both. */
+function renderNative(): string {
+  const field = launchFields.find(item => item.key === 'native')!
+  const pending = state.hardwarePending || !state.settingsLoaded || !!state.editingProfile
+  return `<div class="section-head">
+      <h2><label for="option-native">${tx(field.label)}</label></h2>
+      ${renderSwitch('option', 'native', field.label, !!state.config.launch.native, pending)}
+    </div>
+    <p class="section-note">${tx(field.description!)}</p>`
+}
+
 /** The tank: how much of the card these settings are estimated to fill. */
 function renderTank(): string {
   const fit = currentFit()
@@ -239,6 +250,7 @@ function drawPlay(): void {
   heading.textContent = title
   el('play-note')!.textContent = note
   drawPart('play-quality', renderQuality)
+  drawPart('play-native', renderNative)
   drawPart('play-tank', renderTank)
   updateFactsBar()
 }
@@ -249,6 +261,7 @@ function renderPlay(): string {
     <div class="play-main">
       <div class="play-head"><h1 id="play-title"></h1><p id="play-note"></p></div>
       <section id="play-quality"></section>
+      <section id="play-native"></section>
       <section id="play-profiles">${renderPlayProfiles()}</section>
       <section id="play-facts"></section>
     </div>

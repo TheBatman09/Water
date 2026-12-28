@@ -44,6 +44,8 @@ export interface LaunchOptions {
   keptMipsMb: number | null
   /** Engine switches of the "Low VRAM (6 GB)" preset. */
   lowVram: boolean
+  /** Experimental: the game's Windows program in place of the classic mode. */
+  native: boolean
   ultimateEdition: boolean
   viceCityPack: boolean
   dlssPreset: string

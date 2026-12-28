@@ -304,7 +304,7 @@ fn report(
             "lazyPipelines": opt.lazy_pipelines, "gpuCrashDiagnostics": opt.gpu_crash_diagnostics,
             "vsync": opt.vsync, "allowTearing": opt.allow_tearing, "ultrawide": opt.ultrawide,
             "mipBias": opt.mip_bias, "streamBudget": opt.stream_budget, "cardBudget": opt.card_budget,
-            "keptMipsMb": opt.kept_mips_mb, "subrenderWorkers": opt.subrender_workers,
+            "keptMipsMb": opt.kept_mips_mb, "native": opt.native, "subrenderWorkers": opt.subrender_workers,
         });
         let _ = writeln!(text, "Current launch settings: {launch}");
     } else {

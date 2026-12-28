@@ -310,6 +310,12 @@ export const launchFields: LaunchFieldMeta[] = [
     unit: 'MB',
   },
   {
+    key: 'native',
+    label: 'Native mode (experimental)',
+    description: 'Runs the game as a Windows program made on this PC from your own files. The first start can take up to an hour and needs about 8 GB of free space. If it cannot start, the classic mode does. Both use the same saves.',
+    control: 'toggle',
+  },
+  {
     key: 'lowVram',
     label: 'Low VRAM tuning',
     description: 'Memory switches of the Low VRAM (6 GB) preset. Leave this off with 8 GB or more.',
@@ -559,6 +565,7 @@ export const advancedEngineFields: string[] = [
   'prepareMode',
   'lazyPipelines',
   'gpuCrashDiagnostics',
+  'native',
   'subrenderWorkers',
   'mipBias',
   'streamBudget',

@@ -17,6 +17,7 @@ import { state } from '../state'
 import type { LaunchOptions, SettingsTab } from '../types'
 import { esc } from '../ui'
 import { type Page, views } from '../views'
+import { followNative } from '../graphics-presets'
 import { drawGraphicsTop, showPreset } from './settings/graphics-top'
 import { renderDlssRuntimeCallouts } from './settings/presets'
 import { renderSection } from './settings/rows'
@@ -75,6 +76,7 @@ function saveSegmentedSetting(key: string, value: string): void {
 
 function setLaunchOptionValue(key: keyof LaunchOptions, value: string | boolean | number | null): void {
   const before = key === 'dlssInt8' ? selectedFrameGenProvider() : undefined
+  if (key === 'native') followNative(value === true)
   Object.assign(state.config.launch, { [key]: value })
   if (before) {
     const after = selectedFrameGenProvider()

@@ -2010,6 +2010,8 @@ export default {
   "Open mods folder": "MOD フォルダーを開く",
   "Low VRAM (6 GB)": "低 VRAM(6 GB)",
   "Tuned for 6 GB cards. Tight memory limits, short draw distance and Performance upscaling.": "6 GB のカード向けに調整。メモリ制限は厳しめ、描画距離は短め、アップスケーリングはパフォーマンスです。",
+  "Native mode (experimental)": "ネイティブモード（試験的）",
+  "Runs the game as a Windows program made on this PC from your own files. The first start can take up to an hour and needs about 8 GB of free space. If it cannot start, the classic mode does. Both use the same saves.": "お手持ちのファイルからこのPC上で作成したWindowsプログラムとしてゲームを実行します。初回の起動には最大1時間ほどかかり、約8GBの空き容量が必要です。起動できない場合はクラシックモードで起動します。どちらも同じセーブデータを使います。",
   "Low VRAM tuning": "低 VRAM 向け調整",
   "Memory switches of the Low VRAM (6 GB) preset. Leave this off with 8 GB or more.": "「低 VRAM(6 GB)」プリセットのメモリ設定です。8 GB 以上ではオフのままにしてください。",
   "Turn on if the weather stops changing. It can block a story mission, so turn it off if one does not continue.": "天候が変わらなくなった場合にオンにします。ストーリーミッションが進まなくなることがあるため、その場合はオフにしてください。",

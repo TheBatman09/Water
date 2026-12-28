@@ -2083,6 +2083,8 @@ export default {
   "Open mods folder": "開啟模組資料夾",
   "Low VRAM (6 GB)": "低顯示記憶體(6 GB)",
   "Tuned for 6 GB cards. Tight memory limits, short draw distance and Performance upscaling.": "為 6 GB 顯示卡調校。記憶體限制嚴格，繪製距離較短，使用效能模式放大。",
+  "Native mode (experimental)": "原生模式（實驗性）",
+  "Runs the game as a Windows program made on this PC from your own files. The first start can take up to an hour and needs about 8 GB of free space. If it cannot start, the classic mode does. Both use the same saves.": "以在本機上用你自己的檔案產生的 Windows 程式執行遊戲。首次啟動最多可能需要一小時和約 8 GB 可用空間。如果無法啟動，則使用經典模式。兩種模式使用相同的存檔。",
   "Low VRAM tuning": "低顯示記憶體調校",
   "Memory switches of the Low VRAM (6 GB) preset. Leave this off with 8 GB or more.": "「低顯示記憶體(6 GB)」預設的記憶體選項。8 GB 以上請保持關閉。",
   "Turn on if the weather stops changing. It can block a story mission, so turn it off if one does not continue.": "天氣不再變化時開啟。它可能會卡住劇情任務,如果任務無法繼續,請將其關閉。",

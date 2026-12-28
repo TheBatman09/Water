@@ -1,4 +1,15 @@
-# What Water 0.2.0 leaves out, and why
+# What Water leaves out, and why
+
+## 0.3.0
+
+- **Native is off by default.** It was only played on one PC, so it is an experiment that you turn on yourself. The classic mode stays as it is.
+- **Native starts from Tequila 0.8.1, not from Water's engine.** It is another design. Its translator and shader maker are separate, so the classic shader cache does not change.
+- **Left out of Tequila:** its launcher, its updater and its classic mode. Water never updates itself from a Tequila or VODKA release.
+- **Submit ahead stays off.** Compared in turns on the test PC, the frame got no shorter (0.7 ms, within the noise).
+- **Max FPS object distance is 0.5 with Native only.** At 0.25 trees turn into blobs from about 10 m on. Classic would need more processor time for the extra draws.
+- **DLSS clean copies are on, but they did not cure the grain** around moving feet at low render resolutions. The log of that play counted no broken pixels. The cause is still open.
+
+## 0.2.0
 
 Rule used: if a change raises VRAM, adds instability, or needs the 0.9.x engine design, it stays out or stays off. No FPS or VRAM figures here were measured for Water. Figures come from the upstream release notes or from sizes in the code.
 

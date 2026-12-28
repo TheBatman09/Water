@@ -3269,20 +3269,29 @@ fn card_clock_enabled() -> bool {
 
 /// For the frame-rate line: [`CARD_CLOCK_US`] per frame, `ms` being the
 /// frame's time. Returns the card's busy share by this count, in percent.
-fn card_clock_line(frames: f64, ms: f64) -> f64 {
+fn card_clock_line(frames: f64, ms: f64, draws: f64) -> f64 {
     let [idle, behind, stood, both, graphics, compute] =
         CARD_CLOCK_US.each_ref().map(|c| c.swap(0, Ordering::Relaxed) as f64 / 1000.0 / frames);
     if !card_clock_enabled() {
         return f64::NAN;
     }
     let busy = if ms > 0.0 { (100.0 * (1.0 - idle / ms)).clamp(0.0, 100.0) } else { 0.0 };
-    tracing::debug!(
-        "the card's clock per frame: nothing of ours queued {idle:.1} ms (the card about {:.0}% busy by this count), \
-         {behind:.1} ms of that while the submitting thread was working (the card idle behind us), the rest while the title \
-         had not submitted; the submitting thread stood waiting for the card {stood:.1} ms; both host queues had \
-         something of ours to run, neither standing at a wait for the other, {both:.1} ms; standing at a wait for \
-         the other queue: the graphics queue {graphics:.1} ms, the compute queue {compute:.1} ms",
-        busy
+    // In every log: whether the card or the processor holds the frames up is
+    // the first question about any report of a slow game.
+    tracing::info!(
+        submit_ahead = crate::submitahead::share(),
+        draws = format_args!("{draws:.0}"),
+        frame_ms = format_args!("{ms:.1}"),
+        busy_percent = format_args!("{busy:.0}"),
+        idle_ms = format_args!("{idle:.1}"),
+        idle_behind_us_ms = format_args!("{behind:.1}"),
+        idle_no_work_ms = format_args!("{:.1}", (idle - behind).max(0.0)),
+        we_waited_for_card_ms = format_args!("{stood:.1}"),
+        both_queues_ms = format_args!("{both:.1}"),
+        graphics_waits_compute_ms = format_args!("{graphics:.1}"),
+        compute_waits_graphics_ms = format_args!("{compute:.1}"),
+        "the card per frame: idle with nothing of ours queued, of that while the submitting thread worked \
+         and while the title had sent nothing"
     );
     busy
 }
@@ -14180,6 +14189,7 @@ impl Host {
             return;
         }
         let _zone = larp_tracy::zone!("mips: the handles' copies");
+        let making = std::time::Instant::now();
         crate::mips::prepare_burst(&ops);
         struct Seen {
             hosted: std::sync::Arc<Hosted>,
@@ -14266,6 +14276,7 @@ impl Host {
                 }
             }
         }
+        crate::mips::pace::made_in(making.elapsed());
         let private = private_texture_batch(
             async_texture_uploads(), complete && !resolved.is_empty() && resolved.len() + shows.len() == ops.len(),
             seen.iter().map(|s| &*s.hosted),
@@ -21610,6 +21621,7 @@ impl Meter {
                 load.since(std::mem::replace(&mut self.load, load)),
             )
         });
+        let mips_sent = crate::mips::pace::sample();
         let drawn_now = crate::draw::drawn();
         let frame_draws = drawn_now.saturating_sub(HITCH_DRAWN_PREV.swap(drawn_now, Ordering::Relaxed));
         let thresh = hitch_threshold_us();
@@ -21677,6 +21689,10 @@ impl Meter {
                         send_ran_ms = format_args!("{send_ran:.2}"),
                         send_tiles_ms = format_args!("{tiles:.2}"),
                         send_mips_ms = format_args!("{mips:.2}"),
+                        mips_make_ms = format_args!("{:.2}", mips_sent.making_ms),
+                        mips_mb = format_args!("{:.1}", mips_sent.sent as f64 / 1e6),
+                        mips_held_mb = format_args!("{:.1}", mips_sent.held as f64 / 1e6),
+                        mips_budget_mb = mips_sent.budget >> 20,
                         send_textures_ms = format_args!("{textures:.2}"),
                         send_objects_ms = format_args!("{objects:.2}"),
                         send_pieces_ms = format_args!("{pieces:.2}"),
@@ -21863,7 +21879,7 @@ impl Meter {
         crate::skinstat::line(frames);
         #[cfg(feature = "diagnostics")]
         crate::nullviews::line(frames);
-        let gpu_percent = card_clock_line(frames, ms);
+        let gpu_percent = card_clock_line(frames, ms, draws);
         evidence_sample(interval_frames, interval_draws, dropped_count, indirect_count, gpu_percent);
         crate::overlay::perf::second(gpu_percent, copy_mb);
         crate::hostmem::second();

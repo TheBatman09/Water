@@ -171,6 +171,9 @@ impl Runner {
             for line in crate::diagnostics::startup_gpu_lines(&hardware) {
                 output.note(line);
             }
+            if kind == Kind::Play && config.launch.native && !crate::platform::WRAPPED {
+                output.note("Native mode (experimental)");
+            }
             if kind == Kind::Play && config.launch.low_vram() {
                 let switches: Vec<_> =
                     LOW_VRAM_ENV.iter().map(|(key, value)| format!("{key}={value}")).collect();

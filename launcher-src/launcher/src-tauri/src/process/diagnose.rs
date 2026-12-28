@@ -78,11 +78,26 @@ pub(super) fn diagnose_exit(
     let code = guest_code(&tail).or_else(|| report.exit.code());
     let diagnostics = &report.diagnostics;
     // Keep the original diagnosis in launcher.log even when the UI offers recovery.
-    let message = diagnose_run(kind, code, diagnostics.panic.as_deref(), &tail);
     let startup = diagnostics.startup_error(kind, code, &tail);
+    // (From Ememas07/tequila d8216710, GPL-3.0-or-later: the reason, not the code alone.)
+    let message = match diagnostics.error.as_deref() {
+        Some(why) if code == Some(1) && tail.is_empty() && startup.is_none() && diagnostics.panic.is_none() => {
+            diagnose_error(kind, why)
+        }
+        _ => diagnose_run(kind, code, diagnostics.panic.as_deref(), &tail),
+    };
     let crash = (kind == Kind::Play && !report.exit.success())
         .then(|| crash::classify(code, diagnostics, &tail, startup, vendor));
     (message, startup, crash)
+}
+
+/// Water ended by itself and said why (exit code 1).
+fn diagnose_error(kind: Kind, error: &str) -> String {
+    let mut why: String = error.chars().take(400).collect();
+    if why.len() < error.len() {
+        why.push('…');
+    }
+    format!("{} stopped: {why}", kind.label())
 }
 
 /// Water stopped on an internal error of its own (a Rust panic). Those also

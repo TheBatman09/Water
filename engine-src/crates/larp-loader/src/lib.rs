@@ -49,7 +49,7 @@ pub use crash::{
     report_unhandled_crashes, PsoContext, PsoPhase, PsoKind, PsoStage, with_pso_context,
 };
 pub use frame_batch_take::enable_frame_batch_take;
-pub use parachute_guard::enable_parachute_guard;
+pub use parachute_guard::{enable_parachute_guard, enable_script_list_guard};
 pub use script_guard::enable_script_guard;
 pub use after::call_after;
 pub use detour::{DetourError, call_site, call_stub, detour, near_data, patch, replace};

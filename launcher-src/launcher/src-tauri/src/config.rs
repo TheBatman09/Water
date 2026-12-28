@@ -89,6 +89,9 @@ pub struct LaunchOptions {
     /// only in a config saved before Water 0.2.0 (see `settle_low_vram`).
     #[serde(default)]
     pub low_vram: Option<bool>,
+    /// Experimental: the game's Windows program, made on this PC, in place of the
+    /// classic mode (`LARP_ENGINE`; `apps/larp/src/native_mode.rs`).
+    pub native: bool,
     pub ultimate_edition: bool,
     pub vice_city_pack: bool,
     pub dlss_preset: String,
@@ -156,6 +159,7 @@ impl LaunchOptions {
             auto_minimize: defaults.auto_minimize,
             auto_runtimes: defaults.auto_runtimes,
             gpu_crash_diagnostics: defaults.gpu_crash_diagnostics,
+            native: defaults.native,
             ..self.clone()
         }
     }
@@ -173,6 +177,7 @@ impl LaunchOptions {
             auto_minimize: local.auto_minimize,
             auto_runtimes: local.auto_runtimes,
             gpu_crash_diagnostics: local.gpu_crash_diagnostics,
+            native: local.native,
             ..self.clone()
         }
     }
@@ -191,6 +196,7 @@ impl Default for LaunchOptions {
             card_budget: None,
             kept_mips_mb: None,
             low_vram: Some(false),
+            native: false,
             ultimate_edition: true,
             vice_city_pack: true,
             dlss_preset: DEFAULT.into(),

@@ -1,21 +1,34 @@
-# Water 0.2.0
+# Water 0.3.0
 
-Water is a custom port (fork) of VODKA 0.8.1 by skuza (its own page is offline now) for Windows, with selected fixes from VODKA 0.9.0 to 0.9.2 and from [Tequila](https://github.com/recompdev/tequila) 0.5.0 to 0.6.0. It is made for NVIDIA RTX cards from 6 GB to 12 GB and more. It is an unofficial community project and is not affiliated with Rockstar Games or Take-Two Interactive.
+Water is a custom port (fork) of VODKA 0.8.1 by skuza (its own page is offline now) for Windows, with selected fixes from VODKA 0.9.0 to 0.9.2 and from [Tequila](https://github.com/recompdev/tequila) 0.5.0 to 0.8.1. It is made for NVIDIA RTX cards from 6 GB to 12 GB and more. It is an unofficial community project and is not affiliated with Rockstar Games or Take-Two Interactive.
 
 > **License and credits (GPL-3.0-or-later)**
 > Water is free and open-source software licensed under the GNU General Public License v3.0 or later ([LICENSE](LICENSE)).
 > Its engine is a fork of **VODKA** by **skuza**, with work from **Tequila** by **recompdev** (Xmarc). See [ATTRIBUTION.md](ATTRIBUTION.md) for all upstream projects and contributors.
 > **No game files, copyrighted game assets, or proprietary NVIDIA/AMD/Intel/Microsoft runtime DLLs are distributed in this repository or its releases.**
 
-## What is new in 0.2.0
+## What is new in 0.3.0
 
-- **New engine base.** VODKA 0.8.1 instead of Tequila 0.4.3. It is not a 0.9.x build: only chosen fixes were ported.
-- **Textures while driving.** The Tequila 0.5.0 fixes for late road textures and half-loaded textures, and VODKA 0.9.1's streaming order and read protection.
-- **Long sessions.** The Tequila 0.5.2 fixes for RAM growth, streaming freezes and video memory, and VODKA 0.9.1's protection when the PC runs low on RAM.
-- **Defaults for every card.** The 6 GB tuning is no longer the default. It is now the optional preset **Low VRAM (6 GB)**.
-- **New launcher.** A new Water interface with Play, Settings, Saves, Mods, System, Runtimes and Logs.
+- **Native mode (experimental, off by default).** Runs the game as a Windows program that is made on your PC from your own files, instead of translating the console version while you play. See below.
+- **Smoother driving in the classic mode.** Finer texture levels are sent in small portions per frame, by how much video memory is free. Single frames no longer wait for a large batch of them.
+- **XeSS frame generation** gets the right frame times.
+- **Fewer crashes at the start.** Three guards for known crashes of the classic mode.
+- **Less RAM in use.** The memory of the NVIDIA driver's shader files is given back in more cases.
 
 The full list is in [CHANGELOG.md](CHANGELOG.md). What was left out, and why, is in [DECISIONS.md](DECISIONS.md).
+
+## Native mode (experimental)
+
+Turn on **Native mode** on the **Play** page, then press **Play**. The same switch is under **Settings → Advanced → Experimental**. The classic mode stays the default, and you can go back at any time.
+
+- **The first start takes long.** Water makes the program and its shaders on your PC. This took about 15 minutes on the test PC and can take much longer on others. Later starts are short.
+- **Keep about 8 GB of disk space free.** 16 GB of RAM is recommended.
+- **Same saves and settings as classic.** Before the first Native start your saves are copied once to `saves-before-native`.
+- **If it cannot start, the classic mode starts instead.** The reason is in the log.
+- Before the game a window says that shaders are loading, for at most 75 seconds. **Play now** skips the wait, but you may see more stutters then.
+- With the **Max FPS** preset, Native shows trees and objects in detail for twice as long as classic does.
+
+It was only played on one PC (RTX 4050 Laptop 6 GB, 16 GB RAM). Other cards may behave differently, so please report what you see.
 
 ## Presets
 
@@ -37,6 +50,7 @@ If a 6 GB card stutters or runs out of memory, choose **Low VRAM (6 GB)**. It is
 
 - **Lights on water at night can flicker.** It comes from the game's own reflections, with and without Beer RR, and shows most at a low render resolution such as Max FPS.
 - **Faint squares in the sky or on the road** can show when you drive toward a low sun. If you see them, turn **Dark screen edges** off (Settings, Graphics, Effects) and restart the game.
+- **Native mode is new.** It was tested on one PC only. Among tall buildings the graphics card can be the limit, and frame rates drop there.
 - **Beer RR needs video memory.** On a 6 GB card it goes over the budget, which can cost FPS.
 - Presets leave the settings under **Advanced** as they are. Use the reset button there to undo your own changes.
 
@@ -50,7 +64,7 @@ If a 6 GB card stutters or runs out of memory, choose **Low VRAM (6 GB)**. It is
 | **RAM** | 16 GB |
 | **Game** | Your own unpacked Xbox Series copy of the game (the folder with `game_scarlett_master.exe`) |
 
-AMD and Intel cards are not supported or tested.
+AMD and Intel cards are not supported or tested, also not with the Native mode.
 
 ## Install
 
@@ -59,14 +73,15 @@ AMD and Intel cards are not supported or tested.
 3. Water installs the runtime files that your card needs from their official sources. You can see and repair them under **Runtimes**.
 4. Choose **Prepare shaders**, or press **Play**. Shaders are made once after each engine update.
 
-### Update from Water 0.1.0
+### Update from an older Water
 
-Install into a new folder. Bring your saves over with **Saves → Import from another install**, which makes a backup first. If you copy `water-config.json`, change the paths inside it: 0.1.0 wrote full paths, so the new version would otherwise use the old folder.
+Install into a new folder. Bring your saves over with **Saves → Import from another install**, which makes a backup first. Do not copy the `cache` folder, and if you copy `water-config.json`, change the paths inside it when it has full ones.
 
 ## Files in the release
 
 - `Water.exe` - the launcher
 - `engine\water.exe` - the engine
+- `engine\water-native.exe` - makes and starts the Native mode. It contains no game files.
 - `engine\shader-replace\` - the shader pack (212 files). It must match the engine, so do not mix it with another version.
 - `README.md`, `CHANGELOG.md`, `DECISIONS.md`, `ATTRIBUTION.md`, `LICENSE`, `licenses\`
 
@@ -75,6 +90,7 @@ Automatic updates are off. Water never downloads or installs a VODKA or Tequila 
 ## Repository layout
 
 - `engine-src\` - engine source tree (a fork of VODKA v0.8.1). Upstream documents inside it still use the VODKA name.
+- `engine-src\native\` - source of the Native mode, from Tequila v0.8.1, with workspaces of its own.
 - `launcher-src\` - launcher source tree. Its build also reads `crates\larp-game` and `shaders\replace` beside it.
 
 ## Build from source
@@ -88,6 +104,21 @@ cargo build --release --locked -p larp --bin vodka
 ```
 
 Copy `target\release\vodka.exe` to `engine\water.exe` next to `Water.exe`. The shader pack is written to `target\shader-replace`; `scripts\build-release.ps1` shows which files belong in a release.
+
+Native mode (from `engine-src\native\`, three steps in this order; the last program carries the first two):
+
+```powershell
+$env:CARGO_TARGET_DIR = "$PWD\target"
+$env:TEQUILA_NATIVE_DIR = "$PWD\target\x86_64-pc-windows-msvc\release"
+$env:TEQUILA_NATIVE_LIST = "$PWD\apps\larp\src\native\more.pipelines"
+cd native
+cargo build --release --locked -p tequila-game --lib --target x86_64-pc-windows-msvc
+cargo build --release --locked -p tequila-game --bin tequila-native --target x86_64-pc-windows-msvc
+cd ..
+cargo build --release --locked -p water-native --target x86_64-pc-windows-msvc
+```
+
+Copy `target\x86_64-pc-windows-msvc\release\water-native.exe` to `engine\` next to `water.exe`. Set `TEQUILA_BUILD_ID` to one value for all three steps.
 
 Launcher (from `launcher-src\launcher\`):
 

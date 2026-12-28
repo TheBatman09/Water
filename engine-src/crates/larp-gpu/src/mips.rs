@@ -777,6 +777,12 @@ unsafe impl Send for Op {}
 
 struct Operations {
     ops: Vec<Op>,
+    /// Indices into `ops` of what may not wait for a later frame
+    /// ([`optional_upgrade`]), noted when queued: the record's shown texture
+    /// is replaced right after.
+    required: Vec<usize>,
+    /// What pacing held back, in queue order, with the frames each waited.
+    held: Vec<(Op, u32)>,
     // Parallel to just the loaded Shows, in the same critical section.
     // The host passes only handles back to sent(). Never reconstruct the
     // submitted destination from a possibly newer Record::shown.
@@ -785,9 +791,27 @@ struct Operations {
     // an unsent destination, so slot reuse cannot grow this queue.
     loaded: VecDeque<(u64, u64, Arc<Hosted>)>,
     queued: u64,
+    /// The frame the drains count their uploads in, since when, and the
+    /// upload bytes they have sent in it ([`Operations::turn`]).
+    frame: u64,
+    since: Option<Instant>,
+    spent: u64,
 }
 
 impl Operations {
+    const fn new() -> Self {
+        Self {
+            ops: Vec::new(),
+            required: Vec::new(),
+            held: Vec::new(),
+            loaded: VecDeque::new(),
+            queued: 0,
+            frame: 0,
+            since: None,
+            spent: 0,
+        }
+    }
+
     fn show(&mut self, handle: u64, hosted: Arc<Hosted>, loaded: bool) {
         if loaded {
             self.queued += 1;
@@ -795,13 +819,41 @@ impl Operations {
         }
         self.ops.push(Op::Shows { handle, hosted });
     }
+
+    /// Everything queued from `start` on goes with the next drain.
+    fn require_from(&mut self, start: usize) {
+        self.required.extend(start..self.ops.len());
+    }
+
+    /// Whether this drain is the first of a frame: its uploads are counted
+    /// anew. With no frame begun for [`PACE_FRAME_MOST`] (a load), that long
+    /// counts as one, so a held op still goes.
+    fn turn(&mut self, frame: u64, now: Instant) -> bool {
+        let same = self.frame == frame && self.since.is_some_and(|at| now.duration_since(at) < PACE_FRAME_MOST);
+        if !same {
+            (self.frame, self.since, self.spent) = (frame, Some(now), 0);
+        }
+        !same
+    }
+
+    /// The last serial whose exchange and every earlier one left with a
+    /// drain: a loaded `Shows` held back keeps it and every later one from
+    /// being marked submitted.
+    fn taken_prefix(&self) -> u64 {
+        let mut end = self.queued;
+        for (op, _) in &self.held {
+            let Op::Shows { handle, hosted } = op else { continue };
+            if let Some(&(serial, ..)) =
+                self.loaded.iter().find(|(_, h, shown)| h == handle && Arc::ptr_eq(shown, hosted))
+            {
+                end = end.min(serial - 1);
+            }
+        }
+        end
+    }
 }
 
-static OPS: Mutex<Operations> = Mutex::new(Operations {
-    ops: Vec::new(),
-    loaded: VecDeque::new(),
-    queued: 0,
-});
+static OPS: Mutex<Operations> = Mutex::new(Operations::new());
 
 // Host::submit serializes take through either direct execution or
 // PreludeSends::finish. These are cumulative loaded exchange counts, not
@@ -810,16 +862,34 @@ static TAKEN: AtomicU64 = AtomicU64::new(0);
 static SENT: AtomicU64 = AtomicU64::new(0);
 static APPLIED: AtomicU64 = AtomicU64::new(0);
 
-fn queue(ops: impl IntoIterator<Item = Op>) {
-    OPS.lock().unwrap_or_else(|e| e.into_inner()).ops.extend(ops);
+fn queue(ops: impl IntoIterator<Item = Op>, required: bool) {
+    let mut q = OPS.lock().unwrap_or_else(|e| e.into_inner());
+    let start = q.ops.len();
+    q.ops.extend(ops);
+    if required {
+        q.require_from(start);
+    }
 }
 
-/// What waits for the submission about to start, in order.
+/// What waits for the submission about to start, in order, less what pacing
+/// holds back for a later frame ([`pace`]).
 pub(crate) fn take() -> Vec<Op> {
+    // The card's figures before the queue's lock.
+    let base = pace::budget(crate::frame::current());
     let mut q = OPS.lock().unwrap_or_else(|e| e.into_inner());
-    TAKEN.store(q.queued, Relaxed);
-    std::mem::take(&mut q.ops)
+    let now = pace::drain(&mut q, base, crate::frame::current(), Instant::now());
+    TAKEN.store(q.taken_prefix(), Relaxed);
+    now
 }
+
+/// Whether a change only makes a texture finer that is on screen already:
+/// what may wait a few frames. A first texture never does.
+fn optional_upgrade(shown: Option<&(u32, Arc<Shape>, Arc<Hosted>)>, first: u32) -> bool {
+    shown.is_some_and(|(old, _, texture)| first < *old && texture.ready() && texture.exposed())
+}
+
+pub(crate) mod pace;
+use pace::PACE_FRAME_MOST;
 
 /// The record of `handle`, or the premise its use breaks: not of a
 /// handle's shape or never handed out ([`UNKNOWN`]), released ([`STALE`]).
@@ -1600,10 +1670,11 @@ pub fn landed(into: Destination, ok: bool) {
     with_mips(|m| {
         let Ok(r) = record_in(&mut m.slots, handle) else { return };
         // Queued under the handles' lock, before a completion it allows.
-        if let Some(upload) = d.upload {
-            queue([upload]);
+        // (One take of the queue's lock for the buffer's ops.)
+        if d.upload.is_some() || !d.gpu.is_empty() {
+            let required = pace::on() && !optional_upgrade(r.shown.as_ref(), new.0);
+            queue(d.upload.into_iter().chain(d.gpu), required);
         }
-        queue(d.gpu);
         for (slice, image) in d.cpu {
             r.cpu_slices.insert(slice, image);
         }
@@ -2682,8 +2753,12 @@ fn exchange(handle: u64, r: &Record, first: u32, shape: Arc<Shape>, hosted: Arc<
     add(EXCHANGED, 1);
     let mut queued = OPS.lock().unwrap_or_else(|e| e.into_inner());
     crate::texevents::handle_shows(handle, r.key, first, shape, hosted.clone());
+    let start = queued.ops.len();
     queued.ops.append(&mut ops);
     queued.show(handle, hosted, r.loaded.is_some());
+    if pace::on() && !optional_upgrade(r.shown.as_ref(), first) {
+        queued.require_from(start);
+    }
 }
 
 /// A plain image of a texture's level ([`cpu_image`]: level 0;
@@ -3558,8 +3633,10 @@ fn insert_loaded(m: &mut Mips, r: Record, detile: Option<LoadedDetile>, upload: 
         // The entry and the inline detile's ops publish together.
         let mut queued = OPS.lock().unwrap_or_else(|e| e.into_inner());
         crate::texevents::handle_shows(handle, r.key, 0, shape.clone(), hosted.clone());
+        let start = queued.ops.len();
         queued.ops.push(upload);
         queued.show(handle, hosted.clone(), true);
+        queued.require_from(start);
     } else {
         failed_loaded(handle, r);
     }
@@ -3765,8 +3842,10 @@ fn publish_loaded_detile(handle: u64, job: &LoadedDetile, upload: Option<Op>, re
             loading.landing = None;
             if let Some(upload) = upload {
                 let mut queued = OPS.lock().unwrap_or_else(|e| e.into_inner());
+                let start = queued.ops.len();
                 queued.ops.push(upload);
                 queued.show(handle, job.hosted.clone(), true);
+                queued.require_from(start);
             } else {
                 failed_loaded(handle, r);
             }

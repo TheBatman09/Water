@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
-import { hdrSliderFields } from '../src/controls.ts'
+import { hdrSliderFields, launchFields } from '../src/controls.ts'
 import { ShaderStats } from '../src/shaderStats.ts'
 import { launcherScript, statements } from './launcher-source.mjs'
 
@@ -12,7 +12,7 @@ const names = ['runtimeInstallStatus', 'runtimePercent', 'selectedFrameGenProvid
   'settingValue', 'formatChoiceLabel', 'beginPreparation', 'finishPreparation',
   'setPlayWhenDone', 'playWhenDone', 'preparationInputs', 'preparationPaths', 'shadersReady', 'isPlaying',
   'playHeading', 'statusText', 'activityText', 'updateTopbarLiveChip', 'updateActionbar', 'updateShaderDrawer', 'runtimeNote', 'dlssFgStackState',
-  'requestPlayAfterFocus', 'renderFactsBarInner']
+  'requestPlayAfterFocus', 'renderFactsBarInner', 'renderNative', 'renderSwitch']
 const variables = ['TITLE_CASE', 'activeInputs', 'preparedInputs', 'launchAfter', 'focusAfterStart']
 const parts = statements.filter(node =>
   (ts.isFunctionDeclaration(node) && names.includes(node.name?.text)) ||
@@ -26,7 +26,7 @@ function fixture(nvidia = true) {
   const state = {
     graphicsSummary: () => 'Series S, DLSS Quality, 1920×1080', listSeparator: () => ', ',
     graphicsPresets: () => [{ label: 'Balanced' }], matchesPreset: () => state.preset ?? true,
-    hdrSliderFields, elements, writes, hardware: { arch: 'ada' },
+    hdrSliderFields, launchFields, elements, writes, hardware: { arch: 'ada' },
     ready: true, hardwarePending: false, values: { frame_rate: '40' }, pendingSettingWrites: {},
     config: { launch: { console: 'series-s', resolution: '1920x1080' }, paths: { cacheDir: 'cache' } },
     shaderStats: new ShaderStats(), telemetry: { startedAt: 1000 }, Date: { now: () => 11000 },
@@ -41,6 +41,19 @@ function fixture(nvidia = true) {
   runInNewContext(script, state)
   return state
 }
+
+test('Play has the Native switch of Settings, off until the player turns it on', () => {
+  const s = fixture()
+  s.settingsLoaded = true
+  const shown = () => s.renderNative()
+  assert.match(shown(), /Native mode \(experimental\)[^]*id="option-native" data-option="native"/)
+  assert.doesNotMatch(shown(), / checked| disabled/)
+  s.config.launch.native = true
+  assert.match(shown(), / checked>/)
+  // The preset that follows the switch is only known with the card's.
+  s.hardwarePending = true
+  assert.match(shown(), / disabled>/)
+})
 
 test('Play when done is consumed once and only a successful current run establishes readiness', () => {
   const s = fixture()

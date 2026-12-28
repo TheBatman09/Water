@@ -98,6 +98,8 @@ pub(super) const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_ASYNC_COMPUTE",
     "LARP_WEATHER_FIX",
     "LARP_RAIN_FIX",
+    "LARP_ENGINE",
+    "LARP_SKIP_INTRO",
     "LARP_DS_TRIGGERS",
     "LARP_DS_HAPTICS",
     "LARP_DS_TRIGGER_STRENGTH",
@@ -506,6 +508,16 @@ fn build_for_adapter(
     }
     if launch.weather_fix {
         child.env("LARP_WEATHER_FIX", "1");
+    }
+    // Both modes get the same data folder above: the saves and settings.ini are shared.
+    if kind == Kind::Play && launch.native && !crate::platform::WRAPPED {
+        child.env("LARP_ENGINE", "native");
+        // The Windows program does not know the console's `-skipToIIS`.
+        if launch.skip_intro {
+            child.env("LARP_SKIP_INTRO", "on");
+        }
+    } else {
+        child.env_remove("LARP_ENGINE").env_remove("LARP_SKIP_INTRO");
     }
     if kind == Kind::Play && launch.rain_fix {
         child.env("LARP_RAIN_FIX", "1");

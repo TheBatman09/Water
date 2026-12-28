@@ -339,6 +339,10 @@ export const settingCopy: Record<string, SettingCopy> = {
     description: 'Caps texture streaming memory in MB (minimum 256, e.g. 4096 for 4 GB). Leave blank for best quality.',
   },
   keptMipsMb: { label: 'Texture cache', description: 'Extra VRAM reserved for textures.' },
+  native: {
+    label: 'Native mode (experimental)',
+    description: 'Runs the game as a Windows program made on this PC from your own files. The first start can take up to an hour and needs about 8 GB of free space. If it cannot start, the classic mode does. Both use the same saves.',
+  },
   lowVram: {
     label: 'Low VRAM tuning',
     description: 'Memory switches of the Low VRAM (6 GB) preset. Leave this off with 8 GB or more.',

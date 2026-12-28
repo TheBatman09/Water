@@ -1854,6 +1854,8 @@ export default {
   "Open mods folder": "Mod klasörünü aç",
   "Low VRAM (6 GB)": "Düşük VRAM (6 GB)",
   "Tuned for 6 GB cards. Tight memory limits, short draw distance and Performance upscaling.": "6 GB kartlar için ayarlandı. Sıkı bellek sınırları, kısa çizim mesafesi ve Performans modunda ölçekleme.",
+  "Native mode (experimental)": "Yerel mod (deneysel)",
+  "Runs the game as a Windows program made on this PC from your own files. The first start can take up to an hour and needs about 8 GB of free space. If it cannot start, the classic mode does. Both use the same saves.": "Oyunu, kendi dosyalarınızdan bu bilgisayarda oluşturulan bir Windows programı olarak çalıştırır. İlk başlatma bir saate kadar sürebilir ve yaklaşık 8 GB boş alan gerektirir. Başlatılamazsa klasik mod başlar. İkisi de aynı kayıtları kullanır.",
   "Low VRAM tuning": "Düşük VRAM ayarı",
   "Memory switches of the Low VRAM (6 GB) preset. Leave this off with 8 GB or more.": "Düşük VRAM (6 GB) ön ayarının bellek seçenekleri. 8 GB veya üzerinde kapalı bırakın.",
   "Turn on if the weather stops changing. It can block a story mission, so turn it off if one does not continue.": "Hava durumu değişmeyi bırakırsa açın. Bir hikâye görevini engelleyebilir; görev ilerlemezse kapatın.",

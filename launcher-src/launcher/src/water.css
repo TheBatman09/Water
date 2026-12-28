@@ -306,7 +306,7 @@ bdi.runtime-detail { display: block; }
   align-items: flex-start;
   gap: 12px;
   min-width: 0;
-  padding: 14px;
+  padding: 14px 10px;
   border: 1px solid var(--line);
   border-radius: var(--r);
   background: none;
@@ -319,6 +319,8 @@ bdi.runtime-detail { display: block; }
 .depth[aria-checked="true"], .looks .look[aria-checked="true"] { border-color: var(--accent); background: var(--soft); color: var(--fg); }
 .depth:disabled { opacity: .55; }
 .depth span { max-width: 100%; hyphens: auto; overflow-wrap: anywhere; }
+#play-native .section-head { flex-wrap: nowrap; margin-bottom: 0; }
+#play-native label { cursor: pointer; }
 .depth-mark { width: 40px; height: 40px; }
 .depth-mark rect { fill: none; stroke: currentColor; stroke-width: 2.5; }
 .depth-mark .water { fill: var(--accent); opacity: .5; clip-path: inset(0 round 10px); }

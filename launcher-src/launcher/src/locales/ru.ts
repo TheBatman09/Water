@@ -2096,6 +2096,8 @@ export default {
   "Open mods folder": "Открыть папку модов",
   "Low VRAM (6 GB)": "Мало VRAM (6 ГБ)",
   "Tuned for 6 GB cards. Tight memory limits, short draw distance and Performance upscaling.": "Для карт с 6 ГБ. Жёсткие лимиты памяти, малая дальность прорисовки и масштабирование в режиме «Производительность».",
+  "Native mode (experimental)": "Нативный режим (экспериментально)",
+  "Runs the game as a Windows program made on this PC from your own files. The first start can take up to an hour and needs about 8 GB of free space. If it cannot start, the classic mode does. Both use the same saves.": "Запускает игру как программу Windows, созданную на этом ПК из ваших файлов. Первый запуск может занять до часа и требует около 8 ГБ свободного места. Если запустить его не удастся, включится классический режим. Оба используют одни и те же сохранения.",
   "Low VRAM tuning": "Настройка для малого объёма VRAM",
   "Memory switches of the Low VRAM (6 GB) preset. Leave this off with 8 GB or more.": "Параметры памяти профиля «Мало VRAM (6 ГБ)». Не включайте при 8 ГБ и более.",
   "Turn on if the weather stops changing. It can block a story mission, so turn it off if one does not continue.": "Включите, если погода перестала меняться. Это может заблокировать сюжетную миссию: отключите, если миссия не продолжается.",

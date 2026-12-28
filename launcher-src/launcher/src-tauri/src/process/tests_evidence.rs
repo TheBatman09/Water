@@ -494,6 +494,29 @@ fn matching_crash_file_suppresses_plain_startup_recovery() {
     assert_eq!(hint, None);
 }
 
+#[cfg(windows)]
+#[test]
+fn an_end_with_exit_code_1_shows_the_reason_given() {
+    use std::os::windows::process::ExitStatusExt;
+    let temp = tempfile::tempdir().unwrap();
+    let said = |exit: u32, lines: &[&str]| {
+        let report = RunReport {
+            exit: ExitStatus::from_raw(exit),
+            pid: 42,
+            started: 17,
+            unknown_prepare: false,
+            compatibility_mode: false,
+            diagnostics: diagnostics(lines),
+        };
+        diagnose_exit(Kind::Play, &report, temp.path(), Path::new(""), None).0
+    };
+    let running = "Error: the game is running already with the saves in d: close it first";
+    assert!(said(1, &["Error: the first", running]).ends_with("stopped: the game is running already with the saves in d: close it first"));
+    assert!(!said(1, &["INFO nothing said", "Error: "]).contains("stopped: "));
+    assert!(!said(0xC000_0005, &[running]).contains("running already"));
+    assert!(!said(1, &[running, "thread 'main' panicked at a.rs:1:1:"]).contains("running already"));
+}
+
 #[test]
 fn breakpoint_hints_require_the_actual_game_fault_site() {
     let diagnose = |tail: &str| diagnose_run(Kind::Play, Some(0x8000_0003_u32 as i32), None, tail);

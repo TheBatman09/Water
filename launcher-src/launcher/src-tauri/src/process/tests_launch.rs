@@ -23,6 +23,35 @@ fn only_the_low_vram_preset_sets_its_engine_switches_and_only_for_play() {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn native_is_off_by_default_and_plays_with_the_same_saves() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut cfg = shader_config(temp.path());
+    fs::write(&cfg.paths.larp_exe, b"fixture").unwrap();
+    let env = |kind, cfg: &Config, name: &str| {
+        let child = playtest_command(cfg.clone(), kind, 0x10de).unwrap();
+        child_env(&child, name).map(|value| value.to_string_lossy().into_owned())
+    };
+    assert!(!cfg.launch.native);
+    assert_eq!(env(Kind::Play, &cfg, "LARP_ENGINE"), None);
+    let saves = env(Kind::Play, &cfg, "LARP_DATA_DIR");
+    assert!(saves.is_some());
+    let classic = playtest_command(cfg.clone(), Kind::Play, 0x10de).unwrap();
+    cfg.launch.native = true;
+    let native = playtest_command(cfg.clone(), Kind::Play, 0x10de).unwrap();
+    // The same program with the same line: only the engine asked for differs.
+    assert_eq!(classic.get_program(), native.get_program());
+    assert!(classic.get_args().eq(native.get_args()));
+    assert_eq!(env(Kind::Play, &cfg, "LARP_ENGINE").as_deref(), Some("native"));
+    assert_eq!(env(Kind::Play, &cfg, "LARP_DATA_DIR"), saves);
+    assert_eq!(env(Kind::Shaders, &cfg, "LARP_ENGINE"), None);
+    cfg.launch.skip_intro = false;
+    assert_eq!(env(Kind::Play, &cfg, "LARP_SKIP_INTRO"), None);
+    cfg.launch.skip_intro = true;
+    assert_eq!(env(Kind::Play, &cfg, "LARP_SKIP_INTRO").as_deref(), Some("on"));
+}
+
 #[test]
 fn playtest_export_matches_full_and_play_without_writing() {
     let temp = tempfile::tempdir().unwrap();

@@ -1,5 +1,38 @@
 # Water changelog
 
+## 0.3.0 - Native mode (experimental) and smoother driving
+
+Install into a new folder. The shader translator and the shader pack of the classic mode are the same as in 0.2.0.
+
+### Native mode (`engine\water-native.exe`), experimental and off by default
+
+The game runs as a Windows program made on your PC from your own copy. From Tequila v0.8.1, which builds on Darner, Hustler and LarpSandwich Native (all GPL-3.0-or-later). Nothing of the game is in the release.
+
+- Turn it on with the switch on the Play page, or under Settings → Advanced → Experimental. Where it cannot start, the classic mode does.
+- It uses the same saves and `settings.ini` as classic, but only one mode at a time. The saves are copied once to `saves-before-native` before the first start.
+- Water's F9 panel, name and logo. Color filter and Beer RR count in both modes.
+- Fewer stutters from shaders: all 2,682 compute programs, and a longer list of what is often drawn with, are loaded before the game starts, as far as free memory allows. PCs with less memory load fewer. A window with a bar and **Play now** shows it, for at most 75 seconds. Switch: `LARP_PC_PRELOAD_WAIT=0`.
+- Where memory is short, the driver's shader files are given back to Windows first, and fewer threads prepare shaders.
+- **Max FPS** keeps objects and trees detailed for twice as long with Native (object distance 0.5). Classic keeps 0.25.
+
+### Classic engine (`engine\water.exe`)
+
+- Finer texture levels are sent at 48, 24 or 12 MiB per frame, by the card's free memory (after Tequila 0.7.1). In logs of 0.2.0, single frames spent 40 to 105 ms on them. Switch: `LARP_MIPS_FRAME_BUDGET_MB`.
+- XeSS frame generation is told when a frame begins and how long it takes. Intel's warnings no longer pause it (Tequila 0.7.1).
+- DLSS Super Resolution reads copies of the picture and the motion vectors without broken pixels (Tequila 0.4.3 and 0.6.0). Switch: `LARP_DLSS_SANITIZE=0`.
+- Crash guards: the start waits for a frame pool that is not set up yet, a stall break is stepped over, and missing script lists are answered (Darner, by way of Tequila 0.8.1).
+- The memory of the NVIDIA driver's shader files is also given back when the driver keeps them in Water's own profile folder.
+- The log says how long the graphics card waits in each frame, and for what.
+
+### Launcher
+
+- The Native switch, on the Play page and under Advanced, in all languages. The Max FPS preset follows it.
+- When a start fails, the launcher shows the reason.
+
+### Tested
+
+Automatic tests, and play on one PC (RTX 4050 Laptop 6 GB, 16 GB RAM). The last classic changes (crash guards and driver memory) had one short play.
+
 ## 0.2.0 - new engine base and new launcher
 
 Shaders are prepared again once, because the shader translator and the shader pack changed. Install into a new folder.

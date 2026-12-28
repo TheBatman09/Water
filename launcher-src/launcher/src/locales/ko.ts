@@ -2058,6 +2058,8 @@ export default {
   "Open mods folder": "모드 폴더 열기",
   "Low VRAM (6 GB)": "저용량 VRAM(6GB)",
   "Tuned for 6 GB cards. Tight memory limits, short draw distance and Performance upscaling.": "6GB 카드에 맞춘 설정입니다. 메모리 제한이 엄격하고 그리기 거리가 짧으며 업스케일링은 성능 모드입니다.",
+  "Native mode (experimental)": "네이티브 모드(실험적)",
+  "Runs the game as a Windows program made on this PC from your own files. The first start can take up to an hour and needs about 8 GB of free space. If it cannot start, the classic mode does. Both use the same saves.": "사용자의 파일로 이 PC에서 만든 Windows 프로그램으로 게임을 실행합니다. 첫 실행은 최대 한 시간이 걸릴 수 있으며 약 8GB의 여유 공간이 필요합니다. 시작할 수 없으면 클래식 모드로 시작합니다. 두 모드는 같은 저장 데이터를 사용합니다.",
   "Low VRAM tuning": "저용량 VRAM 조정",
   "Memory switches of the Low VRAM (6 GB) preset. Leave this off with 8 GB or more.": "저용량 VRAM(6GB) 프리셋의 메모리 옵션입니다. 8GB 이상에서는 꺼 두세요.",
   "Turn on if the weather stops changing. It can block a story mission, so turn it off if one does not continue.": "날씨가 더 이상 바뀌지 않으면 켜세요. 스토리 미션이 막힐 수 있으니 미션이 진행되지 않으면 끄세요.",

@@ -42,36 +42,108 @@
 
 use std::cell::Cell;
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed, Ordering::SeqCst};
 use std::sync::{Condvar, Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Maximum queued calls before the title thread waits for room (counted).
 const MOST_QUEUED: usize = 64;
 
-/// Whether an opt-in switch value enables the feature (`1`, `on`, `true`).
-fn opted_value(v: &str) -> bool {
-    let v = v.trim();
-    v == "1" || v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("true")
+/// What `LARP_SUBMIT_AHEAD` asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    /// `0`: the title's thread prepares and sends its submissions itself.
+    Off,
+    /// `1`, `on`, `true`.
+    On,
+    /// `compare`: both in turns of [`TURN`], so that one drive measures them
+    /// against each other on the same streets. The card's line in the log
+    /// says which one it is of (`submit_ahead`).
+    Compare,
 }
 
-/// Whether `LARP_SUBMIT_AHEAD=1` is active (opt-in, default off).
-pub(crate) fn on() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| {
-        if !std::env::var("LARP_SUBMIT_AHEAD").is_ok_and(|v| opted_value(&v)) {
-            return false;
+/// The mode where nothing is asked for.
+// Compared in turns on 2026-12-28 (6 cores, RTX 4050, 4,900 draws): the
+// title's thread was free some 9 ms earlier and the frame no shorter (-0.7 ms,
+// 95% between -2.7 and +2.4), so what it waits for is elsewhere. Tequila turned
+// it off on 2026-12-20: a scene could name geometry not built yet.
+const UNASKED: Mode = Mode::Off;
+
+/// How long either way runs in [`Mode::Compare`].
+const TURN: Duration = Duration::from_secs(10);
+
+impl Mode {
+    fn parse(value: Option<&str>) -> Mode {
+        match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+            None | Some("") => UNASKED,
+            Some("1" | "on" | "true") => Mode::On,
+            Some("compare") => Mode::Compare,
+            _ => Mode::Off,
+        }
+    }
+}
+
+fn mode() -> Mode {
+    static MODE: OnceLock<Mode> = OnceLock::new();
+    *MODE.get_or_init(|| {
+        let mode = Mode::parse(std::env::var("LARP_SUBMIT_AHEAD").ok().as_deref());
+        if mode == Mode::Off {
+            return mode;
         }
         if !crate::host::late() {
             tracing::warn!("submit ahead (LARP_SUBMIT_AHEAD): requires late submission, and LARP_GPU_TIMING is set; off");
-            return false;
+            return Mode::Off;
         }
+        ACTIVE.store(mode == Mode::On, SeqCst);
         tracing::info!(
-            "submit ahead (LARP_SUBMIT_AHEAD=1): title queue calls run in order on larp-submit-ahead; \
+            ?mode,
+            "submit ahead (LARP_SUBMIT_AHEAD): title queue calls run in order on larp-submit-ahead; \
              ExecuteCommandLists returns once host lists are detached"
         );
-        true
+        mode
     })
+}
+
+/// Whether it can be in use in this run.
+pub(crate) fn on() -> bool {
+    mode() != Mode::Off
+}
+
+/// It is in use from now on ([`Mode::Compare`] turns it at a present).
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Presented frames since the last [`share`], and those it was in use for.
+static FRAMES: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+
+/// Whether a submission made now goes to the worker: while it is in use, and
+/// after it was turned off until all that was given to it has run.
+pub(crate) fn takes() -> bool {
+    on() && (ACTIVE.load(SeqCst) || busy())
+}
+
+/// Whether it is in use so long after the first frame.
+fn turn_at(since: Duration) -> bool {
+    since.as_millis() / TURN.as_millis() % 2 == 1
+}
+
+/// A frame of the title is presented: all that was given to the worker has
+/// run ([`drain`]), and the other way may begin.
+pub(crate) fn presented() {
+    static FIRST: OnceLock<Instant> = OnceLock::new();
+    if mode() == Mode::Compare {
+        ACTIVE.store(turn_at(FIRST.get_or_init(Instant::now).elapsed()), SeqCst);
+    }
+    FRAMES[0].fetch_add(1, Relaxed);
+    FRAMES[1].fetch_add(u64::from(on() && ACTIVE.load(SeqCst)), Relaxed);
+}
+
+/// For the card's line: whether it was in use since the last one.
+pub(crate) fn share() -> &'static str {
+    let [all, with] = FRAMES.each_ref().map(|n| n.swap(0, Relaxed));
+    match with {
+        0 => "off",
+        n if n >= all => "on",
+        _ => "both",
+    }
 }
 
 /// A call queued for `larp-submit-ahead`.
@@ -317,21 +389,25 @@ pub(crate) fn line(frames: f64) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Drain, Work, opted_value, push, wait_all};
+    use super::{Drain, Mode, TURN, UNASKED, Work, push, turn_at, wait_all};
     use std::sync::{Arc, Mutex};
 
     #[test]
-    fn opt_in_parsing_accepts_expected_values() {
-        assert!(opted_value("1"));
-        assert!(opted_value(" 1 "));
-        assert!(opted_value("on"));
-        assert!(opted_value("ON"));
-        assert!(opted_value("true"));
-        assert!(!opted_value("0"));
-        assert!(!opted_value("off"));
-        assert!(!opted_value("false"));
-        assert!(!opted_value(""));
-        assert!(!opted_value("2"));
+    fn the_switch_names_its_modes() {
+        for v in ["1", " 1 ", "on", "ON", "true"] {
+            assert_eq!(Mode::parse(Some(v)), Mode::On, "{v}");
+        }
+        for v in ["0", "off", "false", "2"] {
+            assert_eq!(Mode::parse(Some(v)), Mode::Off, "{v}");
+        }
+        assert_eq!(Mode::parse(Some("compare")), Mode::Compare);
+        assert_eq!([Mode::parse(None), Mode::parse(Some(" "))], [UNASKED; 2]);
+    }
+
+    #[test]
+    fn a_comparison_begins_the_old_way_and_takes_turns() {
+        let at = |turns: f32| turn_at(TURN.mul_f32(turns));
+        assert_eq!([0.0, 0.9, 1.1, 1.9, 2.1, 3.5, 4.5].map(at), [false, false, true, true, false, true, false]);
     }
 
     /// Calls run in strict FIFO order even past a full line, and `wait_all` waits for completion.

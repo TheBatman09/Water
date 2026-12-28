@@ -1854,6 +1854,8 @@ export default {
   "Open mods folder": "Mod-Ordner öffnen",
   "Low VRAM (6 GB)": "Wenig VRAM (6 GB)",
   "Tuned for 6 GB cards. Tight memory limits, short draw distance and Performance upscaling.": "Für Karten mit 6 GB abgestimmt. Enge Speichergrenzen, kurze Sichtweite und Upscaling im Leistungsmodus.",
+  "Native mode (experimental)": "Nativer Modus (experimentell)",
+  "Runs the game as a Windows program made on this PC from your own files. The first start can take up to an hour and needs about 8 GB of free space. If it cannot start, the classic mode does. Both use the same saves.": "Führt das Spiel als Windows-Programm aus, das auf diesem PC aus deinen eigenen Dateien erstellt wird. Der erste Start kann bis zu einer Stunde dauern und braucht etwa 8 GB freien Speicherplatz. Wenn er nicht starten kann, startet der klassische Modus. Beide nutzen dieselben Spielstände.",
   "Low VRAM tuning": "Optimierung für wenig VRAM",
   "Memory switches of the Low VRAM (6 GB) preset. Leave this off with 8 GB or more.": "Speicheroptionen des Profils „Wenig VRAM (6 GB)“. Bei 8 GB oder mehr ausgeschaltet lassen.",
   "Turn on if the weather stops changing. It can block a story mission, so turn it off if one does not continue.": "Einschalten, wenn sich das Wetter nicht mehr ändert. Das kann eine Story-Mission blockieren. Schalte es aus, falls eine Mission nicht weitergeht.",

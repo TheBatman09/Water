@@ -326,7 +326,12 @@ fn is_driver_cache(path: &str) -> bool {
 
 fn in_driver_cache(path: &str, resolved: Option<&str>) -> bool {
     let path = path.to_ascii_lowercase();
-    path.contains("\\nvidia\\dxcache\\") || resolved.is_some_and(|dir| path.starts_with(dir))
+    // The driver keeps the files of a program with the profile `larp`
+    // (`crate::nvprofile`) in `%LOCALAPPDATA%\LARP\DXCache` instead (seen with
+    // 595.97, up to 8 GB for one file).
+    path.contains("\\nvidia\\dxcache\\")
+        || path.contains("\\larp\\dxcache\\") && path.ends_with(".nvph")
+        || resolved.is_some_and(|dir| path.starts_with(dir))
 }
 
 fn cache_dir() -> Option<std::path::PathBuf> {
@@ -2037,6 +2042,10 @@ mod tests {
         assert!(is_driver_cache(
             r"\Device\HarddiskVolume3\Users\x\AppData\Local\NVIDIA\DxCache\0002a91c.nvph"
         ));
+        assert!(is_driver_cache(
+            r"\Device\HarddiskVolume3\Users\x\AppData\Local\LARP\dxcache\3ec6a9380473deb0.nvph"
+        ));
+        assert!(!is_driver_cache(r"\Device\HarddiskVolume3\Users\x\AppData\Local\larp\dxcache\notes.txt"));
         assert!(!is_driver_cache(
             r"\Device\HarddiskVolume3\Users\x\AppData\Local\D3DSCache\31ef\a.dxcache-shm"
         ));

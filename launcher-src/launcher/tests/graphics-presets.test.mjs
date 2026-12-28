@@ -477,6 +477,27 @@ test('Low VRAM keeps the texture bias of the title, sharpens more, and leaving i
   assert.equal(app.settingValue('upscaler_sharpening'), 'default')
 })
 
+test('Max FPS keeps objects detailed for longer with Native, and follows the switch', () => {
+  const app = fixture()
+  const current = () => app.graphicsPresets().find(app.matchesPreset)?.id
+  app.applyGraphicsPreset('max-fps')
+  assert.equal(app.values.lod_scale, '0.25')
+  app.followNative(true)
+  app.config.launch.native = true
+  assert.equal(app.values.lod_scale, '0.5')
+  assert.equal(current(), 'max-fps')
+  app.followNative(false)
+  app.config.launch.native = false
+  assert.equal(app.values.lod_scale, '0.25')
+  assert.equal(current(), 'max-fps')
+  // Other presets and the player's own values are left alone.
+  app.applyGraphicsPreset('balanced')
+  const writes = app.writes.length
+  app.followNative(true)
+  assert.equal(app.writes.length, writes)
+  assert.equal(app.settingValue('lod_scale'), 'default')
+})
+
 test('Series S and X switches and Undo only change the console, preserving custom detail, RR and Reflex', () => {
   const app = fixture()
   Object.assign(app.values, {

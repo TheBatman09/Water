@@ -234,7 +234,7 @@ fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 // still see every host list before detach. Submit-ahead owns its own FIFO.
 fn pipeline_enabled() -> bool {
     !cfg!(feature = "diagnostics") && ThinBatch::prefix_enabled()
-        && crate::host::late() && !crate::submitahead::on()
+        && crate::host::late() && !crate::submitahead::takes()
 }
 
 fn guest_order<'a>(this: This) -> Option<std::sync::MutexGuard<'a, ()>> {
@@ -296,7 +296,8 @@ fn submit_cut(this: This, lists: &[This], sent: usize) {
         return;
     };
     // `LARP_SUBMIT_AHEAD`: detach host lists on the title thread and prepare/submit on the layer thread.
-    if crate::submitahead::on() {
+    // (Not one whose first group went out on this thread: its comparison turned meanwhile.)
+    if sent == 0 && crate::submitahead::takes() {
         let began = std::time::Instant::now();
         let ahead = Ahead::take(this, lists);
         crate::dlssfg::submitted(lists);
@@ -1194,6 +1195,7 @@ extern "system" fn present(
     // Consume even on a skipped frame. No later present may inherit this flip.
     let gate = crate::frame::take_gate();
     crate::submitahead::drain(crate::submitahead::Drain::Present);
+    crate::submitahead::presented();
     #[cfg(feature = "diagnostics")]
     crate::copystat::present_begins();
     #[cfg(feature = "diagnostics")]

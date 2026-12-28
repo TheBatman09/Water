@@ -91,10 +91,16 @@ function leaveLowVram(): GraphicsPreset {
   }
 }
 
-const profiles: { id: string; label: string; mode: string; lod?: string; hint: string; plain?: string }[] = [
+/**
+ * How near the objects of Max FPS lose their detail. At 0.25 trees and hedges are blobs
+ * from some 10 m on, but classic needs the draws that saves. Native has room for 0.5.
+ */
+const maxFpsLod = (native: boolean) => native ? '0.5' : '0.25'
+
+const profiles: { id: string; label: string; mode: string; hint: string; plain?: string }[] = [
   // The CPU holds the frame rate here, by the number of draws: nearer detail,
   // more small objects left out and thinner crowds are what buys frames.
-  { id: 'max-fps', label: 'Max FPS', mode: 'performance', lod: '0.25', hint: 'Highest FPS for {0} GB GPUs. Softer image.',
+  { id: 'max-fps', label: 'Max FPS', mode: 'performance', hint: 'Highest FPS for {0} GB GPUs. Softer image.',
     plain: 'Highest FPS. Softer image.' },
   { id: 'performance', label: 'Performance', mode: 'balanced', hint: 'Smooth FPS with clean visuals.' },
   { id: 'balanced', label: 'Balanced', mode: 'quality', hint: 'Best mix of sharpness and FPS for your {0} GB card.',
@@ -270,7 +276,7 @@ export function graphicsPresets(profile = activeConsoleProfile()) {
       ...fg.settings,
       upscaler: nvidia ? 'dlss' : 'fsr', upscaler_mode: profile.mode,
       texture_detail: presetTextures(profile.id, hw),
-      draw_scale: draw, lod_scale: profile.lod ?? 'default',
+      draw_scale: draw, lod_scale: profile.id === 'max-fps' ? maxFpsLod(!!state.config.launch.native) : 'default',
       crowd_density: density, traffic_density: density,
     }
     const seen = (console: string) => {
@@ -363,6 +369,11 @@ export function matchesPreset({ id, launch, settings }: GraphicsPreset & { id?: 
       key === 'frame_generation' || key === 'frame_generator' || settingValue(key) === value
       || id === 'quality' && key === 'upscaler_mode' && qualityModes(outputSize(state.config.launch.console, state.config.launch.resolution, state.hardware, state.config.launch.ultrawide))
         .includes(settingValue(key)))
+}
+
+/** Native is about to be switched on or off: Max FPS, if it is in use, stays what it is there. */
+export function followNative(native: boolean): void {
+  if (graphicsPresets().find(matchesPreset)?.id === 'max-fps') void applyPresetSettings({ lod_scale: maxFpsLod(native) })
 }
 
 export function needsMoreVram(id: string): boolean {

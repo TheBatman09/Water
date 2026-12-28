@@ -55,6 +55,8 @@ use crate::console::Console;
 use crate::object::This;
 
 mod bias_mask;
+mod colour_check;
+mod sanitize;
 pub mod nr;
 
 /// The title's upscaler is answered by DLSS or FSR where the host has one
@@ -1360,6 +1362,7 @@ pub extern "system" fn destroy_context(context: *mut *mut c_void, _alloc: *const
         crate::rrraw::clear();
     }
     drop(ctx);
+    sanitize::clear();
     // SAFETY: the title's slot.
     unsafe { context.write(std::ptr::null_mut()) };
     tracing::debug!("upscaler: the title destroyed its FidelityFX context");
@@ -2933,6 +2936,11 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
                 return;
             };
             let map = Map { params: feature.params as *mut Params, layout: ngx.layout };
+            // One broken texel spreads through DLSS's history over its surroundings.
+            colour_check::record(list, state, color, render);
+            let color = sanitize::record(list, state, color, sanitize::Kind::Color, render).unwrap_or(color);
+            let area = if ctx.flags & FFX_DISPLAY_RESOLUTION_MV != 0 { upscale } else { render };
+            let vectors = sanitize::record(list, state, vectors, sanitize::Kind::Vectors, area).unwrap_or(vectors);
             crate::cardzones::own(list, "layer: DLSS upscale");
             let sr_reset = reset || crate::rr::switching(false);
             let sr_reactive = bias_mask::for_dispatch(false, reactive, None);
