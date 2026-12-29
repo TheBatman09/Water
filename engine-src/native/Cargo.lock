@@ -99,7 +99,7 @@ dependencies = [
 
 [[package]]
 name = "larp-archive"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "blake3",
  "larp-shader",
@@ -109,7 +109,7 @@ dependencies = [
 
 [[package]]
 name = "larp-core"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "anyhow",
  "thiserror",
@@ -119,18 +119,18 @@ dependencies = [
 
 [[package]]
 name = "larp-gpu"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "windows-sys",
 ]
 
 [[package]]
 name = "larp-modman"
-version = "0.8.1"
+version = "0.8.2"
 
 [[package]]
 name = "larp-pack"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "blake3",
  "larp-archive",
@@ -139,7 +139,7 @@ dependencies = [
 
 [[package]]
 name = "larp-pe"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "object",
  "thiserror",
@@ -147,7 +147,7 @@ dependencies = [
 
 [[package]]
 name = "larp-shader"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "blake3",
  "larp-tracy",
@@ -159,7 +159,7 @@ dependencies = [
 
 [[package]]
 name = "larp-tracy"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "tracy-client",
  "tracy-client-sys",
@@ -457,13 +457,14 @@ checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "water-native"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "anyhow",
  "blake3",
  "flate2",
  "larp-core",
  "larp-gpu",
+ "larp-modman",
  "larp-pack",
  "larp-pe",
  "larp-shader",

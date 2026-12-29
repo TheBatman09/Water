@@ -13,25 +13,47 @@ html, body {
 }
 
 .boot-splash-lockup {
+  position: relative;
   display: grid;
   justify-items: center;
-  gap: 16px;
+  gap: 18px;
   user-select: none;
   pointer-events: none;
 }
 
-.boot-splash-mark { width: 112px; height: 112px; }
+.boot-splash-mark { width: 104px; height: 104px; }
 
 .boot-splash-word {
-  font: 600 34px/1 Bahnschrift, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  font: 750 32px/1 Archivo, Bahnschrift, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  font-stretch: 118%;
   color: var(--fg, #e6f4fb);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .boot-splash.is-playing .boot-splash-mark { animation: settle .36s cubic-bezier(.2, .7, .3, 1) both; }
-  .boot-splash.is-dismissing { opacity: 0; transition: opacity .16s; }
+.boot-splash-lockup::before, .boot-splash-lockup::after {
+  content: "";
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  width: 460px;
+  height: 460px;
+  margin: -230px;
+  border: 2px solid var(--accent, #3fd0ff);
+  border-radius: 50%;
+  opacity: 0;
 }
 
+/* The drop lands, and its rings run out while the launcher opens behind it.
+ * The launcher adds these classes only while animations are on. */
+.boot-splash.is-playing .boot-splash-mark { animation: settle .36s cubic-bezier(.2, .7, .3, 1) both; }
+.boot-splash.is-playing .boot-splash-lockup::before { animation: ring .62s .16s ease-out both; }
+.boot-splash.is-playing .boot-splash-lockup::after { animation: ring .62s .28s ease-out both; }
+.boot-splash.is-leaving { opacity: 0; transition: opacity .22s; }
+
 @keyframes settle {
-  from { opacity: 0; transform: translateY(-14px); }
+  from { opacity: 0; transform: translateY(-26px); }
+}
+
+@keyframes ring {
+  from { opacity: .55; transform: scale(.12); }
+  to { opacity: 0; transform: scale(1); }
 }

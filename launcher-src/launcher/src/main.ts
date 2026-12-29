@@ -59,6 +59,7 @@ import { clearTrimUndo } from './vram-fit'
 import { refreshSettings, saveConfig, saveTitleSetting } from './persistence'
 import { el, formatTimestamp } from './render'
 import { beginPreparation, finishPreparation } from './preparation'
+import { writeUiMotion } from './motion'
 import { applyUiScale, writeUiScale } from './scale'
 import {
   app,
@@ -103,6 +104,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import './theme.css'
 import './water.css'
+import './scene'
 import { showRow, stepRow } from './pages/settings/selector'
 
 function wireEvents(): void {
@@ -145,6 +147,16 @@ function wireEvents(): void {
         if (state.changedOnly) drawSettingsTabContent()
         else syncSettingsCounts()
         await applyUiScale()
+        return
+      } else if (button.dataset.uiMotion) {
+        writeUiMotion(button.dataset.uiMotion)
+        for (const b of document.querySelectorAll<HTMLButtonElement>('[data-ui-motion]')) {
+          const selected = b.dataset.uiMotion === button.dataset.uiMotion
+          b.setAttribute('aria-checked', String(selected))
+          b.tabIndex = selected ? 0 : -1
+        }
+        if (state.changedOnly) drawSettingsTabContent()
+        else syncSettingsCounts()
         return
       } else if (handleBindingClick(button)) {
         return

@@ -12,6 +12,8 @@
 //! then the host if [`HostPolicy`] allows that DLL, then `Missing`.
 
 pub mod beer;
+// From larp-more-better v0.9.1 by way of Tequila v0.8.2-rc4 (GPL-3.0-or-later): "Exit Game" in the title's own pause menu.
+pub mod exit_game;
 pub mod firstperson;
 mod host;
 pub mod modules;

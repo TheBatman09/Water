@@ -60,6 +60,12 @@ const RECORD: usize = 32;
 /// runtime knobs, logging, UI/presentation toggles, stall and crash
 /// diagnostics, and this switch itself.
 const RUNTIME_ONLY: &[&str] = &[
+    // Who makes the generated frames, and how large lens flares are: no pipeline of the title's is made another way.
+    "LARP_DLSS_INT8_FG_ENGINE",
+    "LARP_XEMFG",
+    // A row of the title's pause menu.
+    "LARP_EXIT_GAME",
+    "LARP_LENS_FLARES_ABOVE_RETAIL",
     "LARP_CACHE_GC",
     "LARP_CACHE_GC_GRACE_DAYS",
     // The view-age switch (`texevents`): whether a streamed texture's view

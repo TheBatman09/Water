@@ -99,6 +99,11 @@ pub(super) const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_WEATHER_FIX",
     "LARP_RAIN_FIX",
     "LARP_ENGINE",
+    "LARP_IMPULSE_TRIGGERS",
+    "LARP_XEMFG",
+    "LARP_RDNA2_BENT_CONES",
+    "LARP_RDNA2_NIGHT_SHADOWS",
+    "LARP_DLSS_INT8_FG_ENGINE",
     "LARP_SKIP_INTRO",
     "LARP_DS_TRIGGERS",
     "LARP_DS_HAPTICS",
@@ -383,7 +388,20 @@ fn build_for_adapter(
         child.env("LARP_XESS_FG", rate.to_string());
     }
     let runtime = dlss_fg_runtime(launch, streamline_dir.is_some(), choice, nvidia_arch);
-    let mfg = match resolve_mfg_unlocker(root, &paths.game_dir, launch, runtime) {
+    // One DLSS INT8 is enough, and the unlocker ends the game beside it. (Native looks for itself.)
+    let own_int8 = !launch.native && own_int8(&[root.to_owned(), root.join("mods")]).is_some();
+    let runtime = if own_int8 { DlssFg::NoPlugin } else { runtime };
+    // XeMFG does without Streamline and on any card: it only wants the unlocker and Intel's files.
+    // (Without an RTX card Auto and DLSS generate with FSR: two at once would be one too many.)
+    let xemfg = (kind == Kind::Play && launch.xemfg_standalone && choice.xess.is_none() && !own_int8)
+        .then(|| xemfg_parts(root, &paths.game_dir, launch, &saved_settings))
+        .flatten()
+        .filter(|_| !choice.starts_dlss() || nvidia_arch().is_some());
+    let found = match &xemfg {
+        Some((unlocker, _)) => Ok(Some(unlocker.clone())),
+        None => resolve_mfg_unlocker(root, &paths.game_dir, launch, runtime),
+    };
+    let mfg = match found {
         Ok(path) => path,
         // A stale optional DLL path must not block offline preparation, or
         // Play when DLSS frame generation is only kept ready for F10.
@@ -393,7 +411,16 @@ fn build_for_adapter(
     if let Some(ref path) = mfg {
         child.env("LARP_MFG_UNLOCKER", path);
         if write && kind == Kind::Play {
-            mark_mfg_menu_seen(root);
+            // (The Native mode's program lies in a folder of its own and reads them there.)
+            let mut dirs = vec![root.to_owned()];
+            dirs.extend(Some(root.join("native")).filter(|dir| launch.native && dir.is_dir()));
+            dirs.iter().for_each(|dir| settle_mfg_ui(dir));
+            let xess = xemfg.as_ref().map(|(_, xess)| xess.as_path());
+            if crate::xemfg::settle(&dirs, path, xess, crate::xemfg::multiplier(&saved_settings)) {
+                child.env("LARP_XEMFG", "1");
+            }
+        } else if xemfg.is_some() {
+            child.env("LARP_XEMFG", "1");
         }
     } else if runtime == DlssFg::Int8 {
         child.env("LARP_DLSS_INT8_FG", "1");
@@ -414,12 +441,16 @@ fn build_for_adapter(
     }
     // The INT8 proxy and Unlocker both hook NGX. Never load them together,
     // including when the user selected INT8 upscaling with Ada 3x/4x.
-    if launch.dlss_int8 != "off" && mfg.is_none() {
+    if launch.dlss_int8 != "off" && mfg.is_none() && !own_int8 {
         let dir = resolve_runtime_dir(root, &paths.game_dir, "dlss-int8", "dlssg_sm86.dll")
             .unwrap_or_else(|| root.join("dlss-int8"));
         child
             .env("LARP_DLSS_INT8", &launch.dlss_int8)
             .env("LARP_DLSS_INT8_DIR", dir);
+        // Named only where the package generates: the engine takes the name as a wish for frames.
+        if launch.dlss_int8_fg_engine != "dlss" && (runtime == DlssFg::Int8 || choice.starts_dlss()) {
+            child.env("LARP_DLSS_INT8_FG_ENGINE", &launch.dlss_int8_fg_engine);
+        }
     }
     child
         .env("LARP_RT", LAUNCH_RT)
@@ -432,6 +463,10 @@ fn build_for_adapter(
         } else if let Ok(Some(dir)) = crate::mods::extra_dir(config) {
             child.env("LARP_MODS_DIR", dir);
         }
+    }
+    // The Mod Manager's safe mode and its collection without mods.
+    if kind == Kind::Play {
+        crate::modman::library::prepare(&mut child, root)?;
     }
     if let Some(bias) = launch.mip_bias {
         child.env("LARP_MIP_BIAS", bias.to_string());
@@ -523,6 +558,19 @@ fn build_for_adapter(
         child.env("LARP_RAIN_FIX", "1");
     } else {
         child.env_remove("LARP_RAIN_FIX");
+    }
+    // Native's only: classic has no trigger motors to stop.
+    if launch.xbox_triggers {
+        child.env_remove("LARP_IMPULSE_TRIGGERS");
+    } else {
+        child.env("LARP_IMPULSE_TRIGGERS", "0");
+    }
+    for name in ["LARP_RDNA2_BENT_CONES", "LARP_RDNA2_NIGHT_SHADOWS"] {
+        if launch.rdna2_shadow_fix {
+            child.env_remove(name);
+        } else {
+            child.env(name, "0");
+        }
     }
     // DualSense: left unset when on, so they turn on only while a PlayStation
     // pad is connected (`1` would force the PS5 rumble curve on Xbox pads too).

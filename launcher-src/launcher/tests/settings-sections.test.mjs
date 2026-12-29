@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { launcherScript, statements } from './launcher-source.mjs'
 import {
-  autoPadLayoutControl, dualsenseFields, friendlyDescriptions, launchFields, pathFields, percentageKeys, percentageSlider, segmentedTitleControls, sprintModeOptions,
+  autoPadLayoutControl, dualsenseFields, friendlyDescriptions, launchFields, neuralDetails, pathFields, percentageKeys, percentageSlider, segmentedTitleControls, sprintModeOptions,
 } from '../src/controls.ts'
 import { LAUNCHER_LANGUAGES, setLanguage, t } from '../src/i18n.ts'
 import {
@@ -26,8 +26,11 @@ const title = rust('../../crates/larp-game/src/settings.rs')
 const singles = JSON.parse(bindings.match(/const SINGLE_KEY_ACTIONS:[^=]+= &(\[[^;]+\]);/)[1].replace(/,\s*\]/, ']'))
 const regular = [...title.matchAll(/key: "([^"]+)"[\s\S]*?target: ([^,\n]+)[\s\S]*?when: When::(\w+)/g)]
 const raw = [...title.matchAll(/untested\("([^"]+)".*When::(\w+)/g)]
+// Those that only the Native mode reads (src-tauri/src/settings.rs adds them).
+const nativeOnly = ['path_tracing', ...neuralDetails]
 const definitions = [
   ...regular.map(([, key]) => ({ key, advanced: false })),
+  ...nativeOnly.map(key => ({ key, advanced: false })),
   ...raw.map(([, key]) => ({ key, advanced: true })),
 ]
 
@@ -67,7 +70,7 @@ test('each editable launcher, title, path and binding setting has exactly one se
   const expected = [
     ...[...launchFields, ...pathFields, ...definitions].map(f => f.key),
     ...actions, ...Object.keys(bindingDefaults),
-    'theme', 'palette', 'language', 'uiScale', 'version', 'experimental', 'keybinds', 'preset', 'driverProfile',
+    'theme', 'palette', 'language', 'uiScale', 'uiMotion', 'version', 'experimental', 'keybinds', 'preset', 'driverProfile',
     'rememberWindowState', 'desktopShortcut', 'launcherShortcut',
   ]
   const keys = sections.flatMap(s => s.keys)
@@ -110,7 +113,7 @@ const stickKeys = ['left_stick_sensitivity', 'left_stick_curve', 'right_stick_se
 
 test('Controller lists each live stick setting exactly once after DualSense', () => {
   const sections = settingsSections(definitions)
-  assert.deepEqual(sections.find(s => s.id === 'controls').keys.slice(-9), [...dualsenseFields.slice(0, 3), 'dsHaptics', 'dsLightbar', ...stickKeys])
+  assert.deepEqual(sections.find(s => s.id === 'controls').keys.slice(-10), [...dualsenseFields.slice(0, 3), 'dsHaptics', 'dsLightbar', 'xboxTriggers', ...stickKeys])
   for (const key of stickKeys) {
     assert.equal(sections.flatMap(s => s.keys).filter(k => k === key).length, 1, key)
     assert.equal(regular.find(m => m[1] === key)[3], 'Now', key)
@@ -131,9 +134,15 @@ test('both curve controls select Linear for missing and explicit linear values',
 
 test('percentage sliders round-trip runtime choices and respect custom defaults', () => {
   assert.deepEqual([...percentageKeys].sort(), [
-    'color_filter', 'crowd_density', 'draw_scale', 'left_stick_sensitivity', 'panel_scale', 'right_stick_sensitivity', 'traffic_density',
+    'color_filter', 'crowd_density', 'draw_scale', 'left_stick_sensitivity',
+    'nr_color_tone', 'nr_intensity', 'nr_skin', 'nr_structure', 'nr_tone',
+    'panel_scale', 'right_stick_sensitivity', 'traffic_density',
   ])
+  // Native's own come from src-tauri/src/settings.rs, whose test compares them with Native.
+  const skin = percentageSlider(['auto', '0%', '5%'], 'default', 'auto')
+  assert.deepEqual([skin.index, skin.text, skin.isDefault], [0, 'auto', true])
   for (const key of percentageKeys) {
+    if (neuralDetails.includes(key)) continue
     const name = title.split('key: "' + key + '"')[1].match(/choices: (\w+)/)[1]
     const choices = [...title.split('const ' + name + ':')[1].split('];')[0].matchAll(/c\("(\d+%)"/g)].map(m => m[1])
     if (key.endsWith('_stick_sensitivity')) {
@@ -287,7 +296,7 @@ function resetFixture() {
     boot: { defaultLaunch: { console: 'series-s', resolution: 'default' } },
     values: { frame_rate: '30', draw_scale: '85%', bvh_quality: 'high' }, pendingSettingWrites: { frame_rate: '60' },
     bindingDefaults, bindingChanged, bindingsState: { ...bindingDefaults, invertY: true, keys: defaultKeys },
-    hasCustomTokenOverrides: () => false, detectActivePreset: () => 'abyss', readUiScale: () => 'auto',
+    hasCustomTokenOverrides: () => false, detectActivePreset: () => 'abyss', readUiScale: () => 'auto', readUiMotion: () => 'auto',
     activeConsoleProfile: () => 'series-x', clearTrimUndo(all) { state.cleared = all },
     confirmSection: async () => false, saveConfig: () => calls.push('config'),
     flushSettingWrites: () => calls.push({ ...state.pendingSettingWrites }), drawSettingsTabContent() {},
@@ -304,10 +313,11 @@ test('Changed combines live edits, optional paths, bindings and raw settings wit
   state.bindingsState.invertY = false
   state.config.language = 'de'
   state.readUiScale = () => '1.3'
+  state.readUiMotion = () => 'on'
   state.hasCustomTokenOverrides = () => true
-  assert.deepEqual(changed(), ['bvh_quality', 'console', 'draw_scale', 'language', 'theme', 'uiScale'])
+  assert.deepEqual(changed(), ['bvh_quality', 'console', 'draw_scale', 'language', 'theme', 'uiMotion', 'uiScale'])
   state.config.rememberWindowState = false
-  assert.deepEqual(changed(), ['bvh_quality', 'console', 'draw_scale', 'language', 'rememberWindowState', 'theme', 'uiScale'])
+  assert.deepEqual(changed(), ['bvh_quality', 'console', 'draw_scale', 'language', 'rememberWindowState', 'theme', 'uiMotion', 'uiScale'])
 })
 
 test('Graphics reset clears Pro detail with the tier and preserves Display edits', async () => {

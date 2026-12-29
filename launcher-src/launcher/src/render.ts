@@ -133,8 +133,9 @@ function selectedRuntimes() {
     upscaler: settingValue('upscaler'), generator: settingValue('frame_generator'),
     generation: settingValue('frame_generation'), rr: settingValue('ray_reconstruction'),
     int8: state.config.launch.dlssInt8 !== 'off', unlocker: state.config.launch.useMfgUnlocker,
-    customUnlocker: !!state.config.launch.mfgUnlocker, neuralRendering: settingValue('neural_rendering') === 'on',
+    customUnlocker: !!state.config.launch.mfgUnlocker, neuralRendering: settingValue('neural_rendering').endsWith('on'),
     frameWarp: settingValue('frame_warp'),
+    xemfg: state.config.launch.xemfgStandalone && !getFieldDimState('xemfgStandalone').disabled,
   }, state.boot?.platform?.agility)
 }
 
@@ -203,7 +204,7 @@ function selectedFrameGenProvider(multiplier = settingValue('frame_generation'),
 function selectedLaunchHook(multiplier = settingValue('frame_generation'), generator = settingValue('frame_generator')) {
   const int8 = state.config.launch.dlssInt8
   return launchHook(isNvidiaGpu() ? state.hardware?.arch : undefined, !!int8 && int8 !== 'off', multiplier, generator,
-    settingValue('neural_rendering') === 'on')
+    settingValue('neural_rendering').endsWith('on'))
 }
 
 function unlockerRelevant(): boolean {
@@ -230,7 +231,7 @@ function dlssFgStackState(multiplier = settingValue('frame_generation'), generat
 }
 
 function neuralRenderingWarning(): string {
-  if (state.config.linux || !warnNeuralRendering(settingValue('neural_rendering') === 'on',
+  if (state.config.linux || !warnNeuralRendering(settingValue('neural_rendering').endsWith('on'),
     selectedFrameGenProvider(), settingValue('frame_generation'), state.config.launch.useMfgUnlocker)) return ''
   return `<div class="quick-runtime experimental-warning" role="note">
     <span>${tx('With MFG Unlocker, openNR (DLSS 5) pauses automatically to prevent a known GPU hang. On RTX 40, use native 2×. On RTX 20/30, use DLSS INT8 or FSR Frame Generation.')}</span>
@@ -313,7 +314,7 @@ function getFieldDimState(key: string): { disabled: boolean; offHint?: string } 
   if (key === 'neural_rendering' || key === 'neural_rendering_scale') {
     // A stale preference must always be switchable off. The runtime checks
     // the selected adapter, model signature and driver before collecting guides.
-    const enabled = settingValue('neural_rendering') === 'on'
+    const enabled = settingValue('neural_rendering').endsWith('on')
     if (key === 'neural_rendering' && enabled) return { disabled: false }
     if (state.boot?.platform?.runnerChoices?.length !== 0) {
       return { disabled: true, offHint: t(friendlyDescriptions.neural_rendering) }
@@ -326,7 +327,12 @@ function getFieldDimState(key: string): { disabled: boolean; offHint?: string } 
     }
     if (key === 'neural_rendering_scale' && !enabled) return { disabled: true, offHint: t('Turn on {0} first.', t('Neural Rendering')) }
   }
-  if (!isNvidiaGpu() && ['dlssPreset', 'dlssInt8', 'ray_reconstruction', 'raw_reflections', 'reflex', 'mfgUnlocker', 'useMfgUnlocker'].includes(key)) {
+  if (key === 'rdna2ShadowFix' && vendor(state.hardware) !== 'amd') return { disabled: true, offHint: t('Only for AMD Radeon GPUs.') }
+  if (key === 'rdna2ShadowFix' && !state.config.launch.native) return { disabled: true, offHint: t('Turn on {0} first.', t('Native mode (experimental)')) }
+  if ((key === 'path_tracing' && isNvidiaGpu() || key.startsWith('nr_')) && !state.config.launch.native) {
+    return { disabled: true, offHint: t('Turn on {0} first.', t('Native mode (experimental)')) }
+  }
+  if (!isNvidiaGpu() && ['dlssPreset', 'dlssInt8', 'ray_reconstruction', 'raw_reflections', 'path_tracing', 'reflex', 'mfgUnlocker', 'useMfgUnlocker', 'dlssInt8FgEngine'].includes(key)) {
     return { disabled: true, offHint: t('DLSS needs an RTX card. FSR works on most GPUs.') }
   }
   if (key === 'upscaler_mode' || key === 'upscaler_sharpening') {
@@ -338,6 +344,17 @@ function getFieldDimState(key: string): { disabled: boolean; offHint?: string } 
     if (up === 'off' || up === 'fsr' || up === 'xess') {
       return { disabled: true, offHint: t('Only when Upscaler is set to DLSS or Auto.') }
     }
+  }
+  if (key === 'dlssInt8FgEngine') {
+    const int8 = getFieldDimState('dlssInt8')
+    if (int8.disabled) return int8
+    if (state.config.launch.dlssInt8 === 'off') return { disabled: true, offHint: t('Turn on DLSS INT8 Acceleration above to choose its engine.') }
+    if (fgOff || gen === 'fsr' || gen === 'xess') return { disabled: true, offHint: t('Only used with DLSS Frame Generation.') }
+  }
+  if (key === 'xemfgStandalone') {
+    if (state.config.launch.dlssInt8 !== 'off') return { disabled: true, offHint: t('Not together with DLSS INT8. Choose XeSS as its frame generation engine instead.') }
+    // Without an RTX card Auto and DLSS stand for FSR.
+    if (!fgOff && (gen === 'fsr' || gen === 'xess' || !isNvidiaGpu())) return { disabled: true, offHint: t('Turn off FSR or XeSS Frame Generation to use XeMFG.') }
   }
   if (key === 'upscaler_sharpener') {
     if (up === 'off' || up === 'xess') {
@@ -399,7 +416,8 @@ function formatSliderReadout(
 ): { text: string; isDefault: boolean; index: number; min: number; max: number; pct: number } {
   if (percentageKeys.has(key)) {
     const def = state.definitions.get(key)
-    return percentageSlider(def?.choices ?? [], val, def?.defaultDetail ?? '100%')
+    const slider = percentageSlider(def?.choices ?? [], val, def?.defaultDetail ?? '100%')
+    return slider.text === 'auto' ? { ...slider, text: t('Auto') } : slider
   }
   if (key === 'first_person_fov') {
     return fovSlider(state.definitions.get(key)?.choices ?? [], val, t('Default'))

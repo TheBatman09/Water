@@ -1,5 +1,45 @@
 # Water changelog
 
+## 0.4.0 - Tequila 0.8.2, DLSS 5 options, Mod Manager and a new look
+
+Install into a new folder. In the new folder Native prepares its shaders again.
+
+### Native mode (`engine\water-native.exe`)
+
+Now from Tequila v0.8.2 (recompdev, Marc Mas, thefrizzynero, albiiced and others; GPL-3.0-or-later). What that brings is in [Tequila's changelog](https://github.com/recompdev/tequila/blob/main/CHANGELOG.md), among it:
+
+- No more hitches of 140 to 340 ms every few seconds, smoother texture loading, less work per recorded frame, and 6 GB cards that may use up to 5.5 GB.
+- Dark blocks in the sky on RTX 50 cards, night flicker of street lamps, reflections and shadows: fixed.
+- A faster first load (Faster Startup by Zlizz3R; `LARP_FAST_STARTUP=0` turns it off), Exit Game in the pause menu, a map that follows your frame rate limit, trees that change over a longer distance.
+- New PlayStation, keyboard and mouse pictures (drawn by Kole and AeroWeak).
+- Path Tracing, experimental and off by default.
+
+Water's own:
+
+- **DLSS 5:** what the model really takes of the video memory counts now (about 300 MB at 1920x1080, not 25), so it no longer comes back into too little room and goes again. Each time cost a frame of 0.2 to 0.3 s. 6 GB cards pause it later. Preset, style and auto mask are normal settings and not only in the F1 menu.
+- **XeSS frame generation:** its pictures are shown when they are ready, like those of DLSS and FSR. Before, they were held to the screen's fixed refresh, and G-Sync and FreeSync could not follow. With V-Sync on nothing changes. Switch: `LARP_XESS_ALLOW_TEARING=0`. The log says how evenly the frames come.
+- **Shaders stay loaded:** where RAM is short, the NVIDIA driver's own files go back to Windows first, and shaders that were loaded ahead go only when that is not enough. Switch: `LARP_PC_PSO_KEEP_AHEAD=0`.
+- **Tree quality** and tree imposters above the game's own level work, also while you play. They were held back although the trees are repaired at every start.
+- Video memory goes back when it is not used; a test makes sure that this stays on.
+- What costs the graphics card work in every frame for a finer picture is off unless you ask for it: 16x filtering inside programs (`LARP_PC_STATIC_ANISO=1`), more guides for Ray Reconstruction (`LARP_RR_WATER=1`, `LARP_RR_GPU_DISTANCE=1`, `LARP_RR_SPECULAR_MOTION=1`), and sun shadows that are never halved (`LARP_CSM_NO_HALFRES=1`).
+
+### Launcher
+
+- A new look: live water in the colors of your palette, glass cards, and a new font. The water only moves on the Play page. It stands still while a game runs, shaders are prepared, or the window is not in front. **Settings → Launcher → Animations:** Auto (follows Windows), On, Off.
+- **Mod Manager V2** (albiiced and Marc Mas): install, switch, order, update and remove mods, with collections and undo. In English only.
+- **DLSS 5:** Off, On and Force on, and nine options of its own (Native only), in all languages.
+- **Experimental, off by default:** Path Tracing; XeMFG, 2x to 6x frame generation with Intel's XeSS through the MFG-Unlocker (dashdogy); XeSS as the engine of DLSS INT8 (dlssg_for_sm86 by sdli1995).
+- A switch for the vibration of the triggers of Xbox controllers.
+- The setting of a DLSS INT8 file that lies beside the game is read from the right section.
+
+### Classic engine (`engine\water.exe`)
+
+- Smaller light stars at night (`LARP_LENS_FLARES_ABOVE_RETAIL=1` goes back) and Exit Game in the pause menu. The rest is as in 0.3.1.
+
+### Tested
+
+Automatic tests, and several plays in Native on one PC (RTX 4050 Laptop 6 GB, 16 GB RAM), with DLSS 5 and with XeSS frame generation. The classic mode was played with an earlier build of 0.4.0. Not tested by anybody in Water yet: Path Tracing, XeMFG, XeSS with DLSS INT8, 3x and 4x on RTX 20 and 30, and the Mod Manager with mods from the internet. The XeSS change is not confirmed yet by the player who reported the problem.
+
 ## 0.3.1 - all pipelines for new Native players, false shader warning fixed
 
 - **System, Shader replacements:** the launcher said that files differ from the bundled shader pack on every PC, since 0.2.0. One of the 212 files was missing from its list. The files were always right, and the check finds real changes again.

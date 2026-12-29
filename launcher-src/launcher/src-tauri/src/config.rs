@@ -92,10 +92,18 @@ pub struct LaunchOptions {
     /// Experimental: the game's Windows program, made on this PC, in place of the
     /// classic mode (`LARP_ENGINE`; `apps/larp/src/native_mode.rs`).
     pub native: bool,
+    /// Off stops the Xbox trigger motors alone in the Native mode (`LARP_IMPULSE_TRIGGERS=0`); the grips still shake.
+    pub xbox_triggers: bool,
     pub ultimate_edition: bool,
     pub vice_city_pack: bool,
     pub dlss_preset: String,
     pub dlss_int8: String,
+    /// What the DLSS INT8 package makes generated frames with (`LARP_DLSS_INT8_FG_ENGINE`): `dlss`, or Intel's `xess`.
+    pub dlss_int8_fg_engine: String,
+    /// The MFG Unlocker makes its frames with Intel's XeSS ("XeMFG standalone", `xemfg.rs`).
+    pub xemfg_standalone: bool,
+    /// Native: zadyma's shadow fixes for Radeon RX 6000 cards (`LARP_RDNA2_BENT_CONES`, `LARP_RDNA2_NIGHT_SHADOWS`).
+    pub rdna2_shadow_fix: bool,
     pub rt: String,
     pub mip_bias: Option<f32>,
     /// Zero lets the runtime choose based on the available CPU threads.
@@ -160,6 +168,10 @@ impl LaunchOptions {
             auto_runtimes: defaults.auto_runtimes,
             gpu_crash_diagnostics: defaults.gpu_crash_diagnostics,
             native: defaults.native,
+            xbox_triggers: defaults.xbox_triggers,
+            dlss_int8_fg_engine: defaults.dlss_int8_fg_engine,
+            xemfg_standalone: defaults.xemfg_standalone,
+            rdna2_shadow_fix: defaults.rdna2_shadow_fix,
             ..self.clone()
         }
     }
@@ -178,6 +190,10 @@ impl LaunchOptions {
             auto_runtimes: local.auto_runtimes,
             gpu_crash_diagnostics: local.gpu_crash_diagnostics,
             native: local.native,
+            xbox_triggers: local.xbox_triggers,
+            dlss_int8_fg_engine: local.dlss_int8_fg_engine.clone(),
+            xemfg_standalone: local.xemfg_standalone,
+            rdna2_shadow_fix: local.rdna2_shadow_fix,
             ..self.clone()
         }
     }
@@ -197,10 +213,14 @@ impl Default for LaunchOptions {
             kept_mips_mb: None,
             low_vram: Some(false),
             native: false,
+            xbox_triggers: true,
             ultimate_edition: true,
             vice_city_pack: true,
             dlss_preset: DEFAULT.into(),
             dlss_int8: "off".into(),
+            dlss_int8_fg_engine: "dlss".into(),
+            xemfg_standalone: false,
+            rdna2_shadow_fix: true,
             rt: "hardware".into(),
             mip_bias: None,
             subrender_workers: 0,
@@ -277,6 +297,7 @@ fn default_language() -> String {
 // Shared with the importer's validation hints.
 pub(crate) const CONSOLES: &[&str] = &["series-x", "series-s"];
 pub(crate) const DLSS_PRESETS: &[&str] = &["default", "M", "L", "K", "J", "E", "D", "C", "B", "A"];
+const FG_ENGINES: [&str; 2] = ["dlss", "xess"];
 pub(crate) const DLSS_INT8_MODES: &[&str] = &[
     "off", "auto-precision", "auto-performance", "m-int8", "m-perf", "l-int8", "l-perf",
 ];
@@ -466,6 +487,10 @@ impl Config {
             launch.dlss_int8 = defaults.dlss_int8;
             dirty = true;
         }
+        if !FG_ENGINES.contains(&launch.dlss_int8_fg_engine.as_str()) {
+            launch.dlss_int8_fg_engine = defaults.dlss_int8_fg_engine;
+            dirty = true;
+        }
         if !PREPARE_MODES.contains(&launch.prepare_mode.as_str()) {
             eprintln!(
                 "Repaired invalid launcher config ({scope}): prepare_mode {:?} -> {:?}",
@@ -620,6 +645,10 @@ impl Config {
         ensure!(
             DLSS_INT8_MODES.contains(&options.dlss_int8.as_str()),
             "Choose a supported DLSS INT8 mode"
+        );
+        ensure!(
+            FG_ENGINES.contains(&options.dlss_int8_fg_engine.as_str()),
+            "Choose DLSS or XeSS for DLSS INT8 frame generation"
         );
         ensure!(
             matches!(options.rt.as_str(), "hardware" | "off"),

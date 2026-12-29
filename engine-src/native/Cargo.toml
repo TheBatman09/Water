@@ -1,13 +1,13 @@
 [workspace]
 resolver = "3"
-# What starts Water's Native mode and makes its files from the player's own copy of the game: Tequila's (v0.8.1) starter and shader maker with
+# What starts Water's Native mode and makes its files from the player's own copy of the game: Tequila's (v0.8.2) starter and shader maker with
 # Tequila's own translator (README.md). Apart from Water's workspace, so that the classic mode's translator and shader cache stay as they are.
 # The game's program itself is a third workspace, `native/`.
 members = ["apps/larp", "crates/larp-archive", "crates/larp-core", "crates/larp-gpu", "crates/larp-modman", "crates/larp-pack", "crates/larp-pe", "crates/larp-shader", "crates/larp-tracy"]
 exclude = ["native"]
 
 [workspace.package]
-version = "0.8.1"
+version = "0.8.2"
 edition = "2024"
 rust-version = "1.88"
 license = "GPL-3.0-or-later"
@@ -16,6 +16,7 @@ publish = false
 [workspace.dependencies]
 larp-core = { path = "crates/larp-core" }
 larp-gpu = { path = "crates/larp-gpu" }
+larp-modman = { path = "crates/larp-modman" }
 larp-pe = { path = "crates/larp-pe" }
 larp-shader = { path = "crates/larp-shader" }
 larp-tracy = { path = "crates/larp-tracy" }

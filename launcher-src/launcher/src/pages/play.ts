@@ -4,7 +4,7 @@ import { updateFrameMetrics } from '../frameMetrics'
 import { activeConsoleProfile, graphicsPresets, matchesPreset, presetHint } from '../graphics-presets'
 import { renderPlayProfiles } from '../profiles'
 import { currentFit, renderFitHint } from '../vram-fit'
-import { depthMark, waterline } from '../depth'
+import { depthReach, waterline } from '../depth'
 import { getLanguage, listSeparator, t } from '../i18n'
 import {
   compactGpuName,
@@ -201,10 +201,10 @@ function renderQuality(): string {
       <h2 id="quality-title">${tx('Quality preset')}</h2>
       <button type="button" class="link-btn" data-jump-settings="graphics">${tx('Graphics settings')}${icons.arrowRight}</button>
     </div>
-    <div class="depths" role="radiogroup" aria-labelledby="quality-title">${presets.map(item => `
+    <div class="depths" role="radiogroup" aria-labelledby="quality-title">${presets.map((item, index) => `
       <button type="button" class="depth" role="radio" id="graphics-${item.id}" data-action="graphics-preset" data-profile="${item.id}"
         aria-checked="${item === current}" tabindex="${item === entry ? 0 : -1}"${pending ? ' disabled' : ''}>
-        ${depthMark(item.id)}<span>${tx(item.label)}</span></button>`).join('')}
+        ${depthReach(item.id, presets[index - 1]?.id)}<span>${tx(item.label)}</span></button>`).join('')}
     </div>
     <p class="section-note">${current ? esc(presetHint(current)) : pending ? tx('Checking…') : tx('Custom')}<br>${esc(graphicsSummary())}</p>`
 }
@@ -231,11 +231,11 @@ function renderTank(): string {
   const level = Math.min(100, 100 * used / full)
   const gb = (value: number) => value.toLocaleString(getLanguage(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })
   const figure = tx('{0} of {1} GB', '\u0000', gb(fit.budget_gb)).replace('\u0000', `<strong>${gb(used)}</strong>`)
-  return `<div class="tank-glass ${fit.verdict}" aria-hidden="true" style="--level:${level.toFixed(1)}%;--limit:${(100 * fit.budget_gb / full).toFixed(1)}%">
-      <div class="tank-water">${waterline}</div><i class="tank-limit"></i>
+  return `<div class="tank-glass ${fit.verdict}" style="--level:${level.toFixed(1)}%;--limit:${(100 * fit.budget_gb / full).toFixed(1)}%">
+      <div class="tank-water" aria-hidden="true">${waterline}${waterline}</div><i class="tank-limit" aria-hidden="true"></i>
+      <p class="tank-figure">${figure}</p>
     </div>
     <div class="tank-read">
-      <p class="tank-figure">${figure}</p>
       <p class="tank-note">${fit.measured_gb ? tx('Peak VRAM in your last run with these settings') : tx('Estimated VRAM for these settings')}</p>
       <p class="tank-note">${speed ? tx('{0} FPS in your last run with these settings, before frame generation', speed.fps.toFixed(0)) : tx('Play for a minute or more to measure FPS on this PC')}</p>
       ${renderFitHint(fit)}
@@ -261,8 +261,10 @@ function renderPlay(): string {
     <div class="play-main">
       <div class="play-head"><h1 id="play-title"></h1><p id="play-note"></p></div>
       <section id="play-quality"></section>
-      <section id="play-native"></section>
-      <section id="play-profiles">${renderPlayProfiles()}</section>
+      <div class="play-pair">
+        <section id="play-native"></section>
+        <section id="play-profiles">${renderPlayProfiles()}</section>
+      </div>
       <section id="play-facts"></section>
     </div>
     <aside class="tank" id="play-tank" aria-label="${tx('Approx. VRAM fit')}"></aside>

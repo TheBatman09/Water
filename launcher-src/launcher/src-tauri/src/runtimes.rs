@@ -224,6 +224,12 @@ const PACKAGES: &[Package] = &[
                 "dlssg_sm86/kernels/fg_kernels.dll",
                 "1b98a185873edefbfac0fbc2874b1da85289b84c963d340f87c7cc5e7eaff7b3",
             ),
+            // For XeSS as its frame generation engine (`LARP_DLSS_INT8_FG_ENGINE`).
+            Member::new(
+                "dlssg_sm86/xefg/xefg_kernels.dll",
+                "dlssg_sm86/xefg/xefg_kernels.dll",
+                "00bf4d9a07ba9e855c9af2cdf76037c55ed14ab42a19e7f78917413ca846e73f",
+            ),
             Member::new(
                 "dlssg_sm86/runtime/nvngx_dlssg.dll",
                 "dlssg_sm86/runtime/nvngx_dlssg.dll",
@@ -359,17 +365,17 @@ const PACKAGES: &[Package] = &[
     },
     Package {
         id: "mfg",
-        title: "Universal MFG-Unlocker 1.7.3",
+        title: "Universal MFG-Unlocker 1.8.2",
         detail: "Enables DLSS frame generation on RTX 20, 30 and 40 series cards.",
         folder: "mfg",
         source: Source::Archive {
-            url: "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.7.3/MFGUnlocker-v1.7.3.zip",
-            pin: Some("004a22747fd00aa0ea906b5d9a6f2f7ef35578631b7f3849da73cba811cd1222"),
+            url: "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.8.2/MFGUnlocker-v1.8.2.zip",
+            pin: Some("b8cd74e4aed75478e0a93e81e66c26fcb3e4ee22ea4533e3d95df4b2f16c1a35"),
         },
         members: &[Member::new(
             "MFGUnlocker.dll",
             "MFGUnlocker.dll",
-            "ae31d1d40ad47c017e7a61c94b40ee828475ebc544bf4a84711c70b7fa46db7c",
+            "b61d7f8441a369b2b2c795b73ed4a17d2ca379ed26ab48f45bd31c50a442089a",
         )],
     },
 ];

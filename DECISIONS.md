@@ -1,5 +1,14 @@
 # What Water leaves out, and why
 
+## 0.4.0
+
+- **What costs frames for a finer picture stays off.** Players of a test version of Tequila 0.8.2 had fewer frames. So 16x filtering inside programs, extra guides for Ray Reconstruction and sun shadows of full size at all times are there, but off.
+- **6 GB cards may fill up more before DLSS 5 pauses.** With the usual margin it went with 320 MB still free.
+- **XeSS pictures may tear.** Held to the refresh they came in uneven steps, and G-Sync and FreeSync could not follow. Who sees lines can turn V-Sync on.
+- **Nothing makes the DLSS 5 model in the background while you play.** It would save a hitch, but NVIDIA's library may not bear it.
+- **The launcher's animations follow Windows.** Where Windows' animation effects are off, the picture stands still until you choose On.
+- **Left out of Tequila 0.8.2:** its launcher and updater, the VISE switch, the Debug tab, the Total FPS Cap in the launcher, Clear Shader Cache, the benchmark, and the new button pictures for the classic mode.
+
 ## 0.3.0
 
 - **Native is off by default.** It was only played on one PC, so it is an experiment that you turn on yourself. The classic mode stays as it is.

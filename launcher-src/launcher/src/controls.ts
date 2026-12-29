@@ -99,6 +99,12 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'xemfgStandalone',
+    label: 'XeMFG (XeSS Multi Frame Generation)',
+    description: 'Experimental, off by default. MFG-Unlocker makes the extra frames with Intel XeSS instead of DLSS: 2× to 6× or Dynamic, chosen in its own menu (Backspace) while you play. Needs the Intel XeSS and MFG-Unlocker runtimes. RTX: keep Frame Generation on with DLSS. AMD and Intel: use FSR or XeSS upscaling and leave Frame Generation off. While this is off, your DLSS Frame Generation stays as it is.',
+    control: 'toggle',
+  },
+  {
     key: 'perfOverlay',
     label: 'Performance overlay',
     description: 'Press F9 to cycle through the compact overlay, the full overlay with a frame time graph, and Off.',
@@ -285,6 +291,13 @@ export const launchFields: LaunchFieldMeta[] = [
     ],
   },
   {
+    key: 'dlssInt8FgEngine',
+    label: 'DLSS INT8 Frame Generation Engine',
+    description: 'Which model makes the extra frames when DLSS INT8 does Frame Generation. DLSS, the default, works as before. XeSS runs Intel\'s model on the Tensor Cores instead, at 2× to 4×. It needs NVIDIA driver 580 or newer, and Frame Generation on with DLSS as its generator.',
+    control: 'segmented',
+    choices: [['dlss', 'DLSS'], ['xess', 'XeSS (2×–4×)']],
+  },
+  {
     key: 'mipBias',
     label: 'Texture Mip Bias',
     description: "Negative values (-0.5 to -1.0) sharpen textures. Too low causes shimmer.",
@@ -308,6 +321,18 @@ export const launchFields: LaunchFieldMeta[] = [
     min: 256,
     placeholder: 'Default',
     unit: 'MB',
+  },
+  {
+    key: 'rdna2ShadowFix',
+    label: 'AMD shadow fix (RX 6000)',
+    description: 'Corrects shadows in Native mode on Radeon RX 6000 cards with ray tracing: tilted ones by day and too dark ones at night. Turn it off only to compare.',
+    control: 'toggle',
+  },
+  {
+    key: 'xboxTriggers',
+    label: 'Xbox impulse triggers',
+    description: 'Sends vehicle acceleration and braking feedback to the trigger motors of Xbox One and Series controllers. Turn it off to stop the trigger vibration and keep the standard controller vibration. Native mode only.',
+    control: 'toggle',
   },
   {
     key: 'native',
@@ -539,12 +564,14 @@ export const upscalingTabFields: string[] = [
   'upscaler_mode',
   'ray_reconstruction',
   'raw_reflections',
+  'path_tracing',
   'neural_rendering',
   'neural_rendering_scale',
   'upscaler_sharpening',
   'frame_generation',
   'frame_generator',
   'useMfgUnlocker',
+  'xemfgStandalone',
   'reflex',
   'card_awake',
   'frame_warp',
@@ -560,12 +587,15 @@ export const advancedEngineFields: string[] = [
   'rain_fix',
   'dlssPreset',
   'dlssInt8',
+  'dlssInt8FgEngine',
   'upscaler_sharpener',
   'asyncCompute',
   'prepareMode',
   'lazyPipelines',
   'gpuCrashDiagnostics',
+  'xboxTriggers',
   'native',
+  'rdna2ShadowFix',
   'subrenderWorkers',
   'mipBias',
   'streamBudget',
@@ -601,6 +631,7 @@ export const friendlyDescriptions: Record<string, string> = {
   upscaler_mode: 'Higher quality looks sharper. Performance gives more FPS.',
   ray_reconstruction: 'Uses AI to make ray-traced reflections and shadows cleaner.',
   raw_reflections: 'Sharper, fuller reflections, especially on water. Costs FPS and VRAM, best with 12 GB or more. Turning it on also turns on DLSS and Ray Reconstruction. Applies the next time you start the game.',
+  path_tracing: 'Realistic light and shadows by tracing rays. Lite adds contact shadows and cleaner reflections. Full also traces sunlight and the light that surfaces reflect. Very heavy on the graphics card and its memory. Works in Native mode only and turns on DLSS and Ray Reconstruction.',
   neural_rendering: 'Experimental AI lighting boost for RTX GPUs. Heavy on FPS and VRAM.',
   neural_rendering_scale: 'Lower values boost FPS with softer AI lighting.',
   upscaler_sharpening: '',
@@ -665,7 +696,6 @@ export const titleSwitchOff: Partial<Record<string, string>> = {
   ray_reconstruction: 'off',
   raw_reflections: 'off',
   full_reflections: 'off',
-  neural_rendering: 'off',
   card_awake: 'off',
   frame_warp: 'off',
 }
@@ -714,10 +744,35 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: '50%', label: '50%' },
     { value: '25%', label: '25%' },
   ],
+  nr_passes: [
+    { value: 'default', label: '1×', matches: ['default', '1'] },
+    ...Array.from({ length: 9 }, (_, i) => ({ value: String(i + 2), label: `${i + 2}×` })),
+  ],
+  nr_style: [
+    { value: 'default', label: 'Default', matches: ['default', '0'] },
+    { value: '1', label: '1' },
+    { value: '2', label: '2' },
+    { value: '3', label: '3' },
+  ],
+  nr_mask: [
+    { value: 'default', label: 'On', matches: ['default', 'on'] },
+    { value: 'off', label: 'Off' },
+  ],
+  nr_preset: [
+    { value: 'default', label: 'Default', matches: ['default', '0'] },
+    { value: '1', label: 'A' },
+    { value: '2', label: 'B' },
+    { value: '3', label: 'C' },
+  ],
   upscaler_sharpener: [
     { value: 'default', label: 'RCAS', matches: ['default', 'rcas'] },
     { value: 'cas', label: 'CAS' },
     { value: 'nis', label: 'NIS' },
+  ],
+  path_tracing: [
+    { value: 'off', label: 'Off', matches: ['default', 'off'] },
+    { value: 'lite', label: 'Lite' },
+    { value: 'full', label: 'Full' },
   ],
   frame_generation: [
     { value: 'default', label: 'Off', matches: ['default', 'off'] },
@@ -730,6 +785,11 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: 'dlss', label: 'DLSS' },
     { value: 'fsr', label: 'FSR' },
     { value: 'xess', label: 'XeSS' },
+  ],
+  neural_rendering: [
+    { value: 'off', label: 'Off', matches: ['default', 'off'] },
+    { value: 'on', label: 'On' },
+    { value: 'force on', label: 'Force on' },
   ],
   reflex: [
     { value: 'default', label: 'Auto' },
@@ -869,6 +929,7 @@ export function fitBadges(key: string, launch: LaunchOptions, display?: Display)
   switch (key) {
     case 'ray_reconstruction':
     case 'raw_reflections':
+    case 'path_tracing':
     case 'neural_rendering': return ['Experimental', 'Heavy VRAM']
     case 'frame_warp': return ['Experimental']
     case 'dlssPreset': return ['M', 'L'].includes(launch.dlssPreset) ? ['Experimental'] : []
@@ -914,7 +975,13 @@ export function renderDimensions(profile: string, resolution: string, mode: stri
 // Use the backend's discrete choices. Population steps are intentionally uneven.
 export const percentageKeys = new Set([
   'draw_scale', 'crowd_density', 'traffic_density', 'panel_scale', 'left_stick_sensitivity', 'right_stick_sensitivity', 'color_filter',
+  'nr_intensity', 'nr_structure', 'nr_tone', 'nr_skin', 'nr_color_tone',
 ])
+
+/** What DLSS 5's model is told of its work. Native alone reads them. */
+export const neuralDetails = [
+  'nr_passes', 'nr_style', 'nr_intensity', 'nr_structure', 'nr_tone', 'nr_skin', 'nr_color_tone', 'nr_mask', 'nr_preset',
+]
 
 export function percentageSlider(choices: string[], value: string, fallback = '100%') {
   const isDefault = value === 'default'

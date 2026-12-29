@@ -4,11 +4,13 @@ import { advancedGroup, advancedGroups, gameTabPathKeys, hdrSliderFields, icons 
 import { renderSubviewLink } from './links'
 import { groups } from './sections'
 import { settingValue, unlockerRelevant } from '../../render'
+import { vendor } from '../../runtimePlan'
 import { LAUNCHER_LANGUAGES, t } from '../../i18n'
 import {
   PALETTE_PRESETS, detectActivePreset, getPreset, hasCustomTokenOverrides, resolveEffectiveTokens,
 } from '../../palette'
 import { isNvidiaGpu, renderFieldByKey, renderLaunchFieldRow, renderPathSettingRow, tx } from '../../render'
+import { renderUiMotionControl } from '../../motion'
 import { renderUiScaleControl } from '../../scale'
 import { state } from '../../state'
 import { esc } from '../../ui'
@@ -63,6 +65,14 @@ function renderAppearanceSection(): string {
           </div>
           <div class="setting-control-cell">${renderUiScaleControl()}</div>
         </div>
+        <div class="setting-row" data-row-key="uiMotion">
+          <div class="setting-info">
+            <div class="setting-label-row">
+              <span class="setting-label">${esc(t('Animations'))}</span>
+            </div>
+          </div>
+          <div class="setting-control-cell">${renderUiMotionControl()}</div>
+        </div>
         <div class="setting-row" data-row-key="theme">
           <div class="setting-info">
             <div class="setting-label-row">
@@ -98,8 +108,10 @@ function fields(keys: string[], filtering = false): string {
     if (key === 'rain_fix' && settingValue(key) === 'default') return ''
     if (!filtering) {
       if (hdrSliderFields.includes(key) && settingValue('hdr') !== 'on') return ''
+      if (key.startsWith('nr_') && !settingValue('neural_rendering').endsWith('on')) return ''
       if (key === 'panel_scale' && !state.config.launch.perfOverlay) return ''
       if (key === 'useMfgUnlocker' && !unlockerRelevant()) return ''
+      if (key === 'rdna2ShadowFix' && vendor(state.hardware) !== 'amd') return ''
     }
     switch (key) {
       case 'preset': return renderPresetRow()
@@ -123,7 +135,7 @@ function fields(keys: string[], filtering = false): string {
 }
 
 function group(label: string, contents: string): string {
-  return `<div class="adv-section"><h3 class="adv-section-title">${tx(label)}</h3>${contents}</div>`
+  return `<div class="adv-section"><h3 class="adv-section-title">${tx(label)}</h3><div class="adv-card">${contents}</div></div>`
 }
 
 export function renderSection(section: Section, filtering: boolean): string {

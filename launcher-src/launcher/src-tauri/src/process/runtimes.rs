@@ -82,7 +82,7 @@ impl<'a> FrameGenChoice<'a> {
             generator,
             multiplier,
             xess,
-            neural_rendering: saved("neural_rendering") == Some("on"),
+            neural_rendering: matches!(saved("neural_rendering"), Some("on" | "force on")),
         }
     }
 
@@ -151,69 +151,127 @@ pub(super) fn resolve_mfg_unlocker(
     .find(|file| file.is_file()))
 }
 
-/// The MFG Unlocker's overlay settings, beside the working directory.
+/// The MFG Unlocker's settings.
 pub(super) const MFG_UI_INI: &str = "RTX40MFG-UI.ini";
 
-/// `text` (an `RTX40MFG-UI.ini`) with `[Overlay] FirstLaunchMenuShown=1`, so
-/// the unlocker does not open its menu over the game on the first start, or
-/// `None` when it already says so. Users still open it with its hotkey.
-pub(super) fn mfg_menu_marked_seen(text: &str) -> Option<String> {
-    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
-    let mut section = String::new();
-    let mut overlay_end = None;
-    for (i, line) in lines.iter_mut().enumerate() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') {
-            section = trimmed.to_ascii_lowercase();
-            continue;
-        }
-        if section == "[overlay]" {
-            overlay_end = Some(i + 1);
-            if let Some((key, value)) = trimmed.split_once('=')
-                && key.trim().eq_ignore_ascii_case("FirstLaunchMenuShown")
-            {
-                if value.trim() == "1" {
-                    return None;
-                }
-                *line = "FirstLaunchMenuShown=1".to_owned();
-                return Some(lines.join("\r\n") + "\r\n");
-            }
-        }
-    }
-    match overlay_end.or_else(|| {
-        lines
-            .iter()
-            .position(|l| l.trim().eq_ignore_ascii_case("[overlay]"))
-            .map(|i| i + 1)
-    }) {
-        Some(at) => lines.insert(at, "FirstLaunchMenuShown=1".to_owned()),
-        None => {
-            if lines.last().is_some_and(|l| !l.trim().is_empty()) {
-                lines.push(String::new());
-            }
-            lines.push("[Overlay]".to_owned());
-            lines.push("FirstLaunchMenuShown=1".to_owned());
-        }
-    }
-    Some(lines.join("\r\n") + "\r\n")
+/// What they say from our side, and whether that goes over what a player chose: its menu does not open over the game on
+/// the first start (its key still opens it), and its guesses at depth and motion for games without DLSS stay out of a
+/// game that hands DLSS the real ones.
+const MFG_UI_WANTED: &[(&str, &str, &str, bool)] =
+    &[("Overlay", "FirstLaunchMenuShown", "1", true), ("SceneFeed", "Enabled", "0", false)];
+
+/// Where the unlocker reads them for a program in `dir`. Since 1.8 it keeps them in a folder of its own, and takes in at
+/// its next start what lies beside the program, where earlier versions read them: right for both until there is a folder.
+fn mfg_ui_ini(dir: &Path) -> PathBuf {
+    let own = dir.join("MFG-Unlocker").join(MFG_UI_INI);
+    if own.is_file() { own } else { dir.join(MFG_UI_INI) }
 }
 
-pub(super) fn mark_mfg_menu_seen(root: &Path) {
-    // Water already configures the unlocker: keep its first-launch menu closed.
-    let ini = root.join(MFG_UI_INI);
-    // Only a missing file is an empty one: a file that cannot be read as
-    // text keeps the user's settings instead of being replaced.
-    let text = match fs::read_to_string(&ini) {
-        Ok(text) => Some(text),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(String::new()),
-        Err(error) => {
-            eprintln!("could not read {}: {error}", ini.display());
-            None
+/// `text` (an `RTX40MFG-UI.ini`) with [`MFG_UI_WANTED`], or `None` when it already says so.
+pub(super) fn mfg_ui_settled(text: &str) -> Option<String> {
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let mut changed = false;
+    for &(section, key, value, always) in MFG_UI_WANTED {
+        changed |= ini_set(&mut lines, section, key, value, always);
+    }
+    changed.then(|| lines.join("\r\n") + "\r\n")
+}
+
+/// Whether `lines` had to change for `key=value` in `[section]`; without `always` another value stays.
+fn ini_set(lines: &mut Vec<String>, section: &str, key: &str, value: &str, always: bool) -> bool {
+    let head = format!("[{section}]");
+    let line = format!("{key}={value}");
+    let (mut inside, mut end) = (false, None);
+    for (i, old) in lines.iter_mut().enumerate() {
+        let trimmed = old.trim();
+        if trimmed.starts_with('[') {
+            inside = trimmed.eq_ignore_ascii_case(&head);
+            if inside {
+                end = Some(i + 1);
+            }
+            continue;
         }
+        if inside && !trimmed.is_empty() {
+            end = Some(i + 1);
+        }
+        if inside
+            && let Some((name, now)) = trimmed.split_once('=')
+            && name.trim().eq_ignore_ascii_case(key)
+        {
+            if !always || now.trim() == value {
+                return false;
+            }
+            *old = line;
+            return true;
+        }
+    }
+    if let Some(at) = end {
+        lines.insert(at, line);
+        return true;
+    }
+    if lines.last().is_some_and(|l| !l.trim().is_empty()) {
+        lines.push(String::new());
+    }
+    lines.extend([head, line]);
+    true
+}
+
+/// Settles the unlocker's settings for the program that will load it: `water.exe`, or the native version's own, which
+/// lies in the folder `native`.
+pub(super) fn settle_mfg_ui(dir: &Path) {
+    let ini = mfg_ui_ini(dir);
+    // (One that is there and cannot be read as text stays as it is.)
+    let text = match fs::read_to_string(&ini) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return eprintln!("could not read {}: {error}", ini.display()),
     };
-    if let Some(seen) = text.as_deref().and_then(mfg_menu_marked_seen)
-        && let Err(error) = fs::write(&ini, seen)
+    if let Some(settled) = mfg_ui_settled(&text)
+        && let Err(error) = fs::write(&ini, settled)
     {
         eprintln!("could not write {}: {error}", ini.display());
     }
+}
+
+/// The unlocker of a start that is to have XeMFG ([`crate::xemfg::wanted`]), and the folder with Intel's files for it.
+pub(super) fn xemfg_parts(root: &Path, game_dir: &Path, launch: &config::LaunchOptions, settings: &Values) -> Option<(PathBuf, PathBuf)> {
+    if !crate::xemfg::wanted(launch, settings) {
+        return None;
+    }
+    let unlocker = resolve_mfg_unlocker(root, game_dir, launch, DlssFg::Unlocker).ok()?.filter(|file| file.is_file())?;
+    let xess = crate::xemfg::source(&unlocker, [root.join("xess"), game_dir.join("bin").join("xess")])?;
+    Some((unlocker, xess))
+}
+
+/// The names the DLSS INT8 package comes with where a player installs it by hand, as its own guide says: Windows then
+/// loads it with the program in that folder.
+const INT8_PROXIES: [&str; 6] = ["version.dll", "winmm.dll", "dinput8.dll", "dbghelp.dll", "dxgi.dll", "d3d12.dll"];
+
+/// Whether a `dlssg_sm86.ini` has it make the frames: `Enabled` of `[General]`, on when it is not there. (Tequila v0.8.2-rc5.)
+fn int8_ini_makes(ini: &str) -> bool {
+    let mut general = false;
+    for line in ini.trim_start_matches('\u{feff}').lines().map(str::trim) {
+        if line.starts_with('[') {
+            general = line.to_ascii_lowercase().starts_with("[general]");
+        } else if general
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim().eq_ignore_ascii_case("enabled")
+        {
+            return !value.trim().starts_with('0');
+        }
+    }
+    true
+}
+
+/// Such a one in `dirs`, if its settings have it make the frames (they do unless they say `Enabled=0`). It and the MFG
+/// Unlocker do not bear each other in one process: the game ends at its start.
+pub(super) fn own_int8(dirs: &[PathBuf]) -> Option<PathBuf> {
+    let is_one = |file: &PathBuf| {
+        file.is_file() && fs::read(file).is_ok_and(|bytes| bytes.windows(16).any(|at| at == b"DlssgProxy_Name\0"))
+    };
+    let makes = |file: &PathBuf| {
+        let ini = fs::read(file.with_file_name("dlssg_sm86.ini")).unwrap_or_default();
+        int8_ini_makes(&String::from_utf8_lossy(&ini))
+    };
+    dirs.iter().flat_map(|dir| INT8_PROXIES.map(|name| dir.join(name))).find(|file| is_one(file) && makes(file))
 }

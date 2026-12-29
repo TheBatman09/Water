@@ -1,24 +1,21 @@
-# Water 0.3.1
+# Water 0.4.0
 
-Water is a custom port (fork) of VODKA 0.8.1 by skuza (its own page is offline now) for Windows, with selected fixes from VODKA 0.9.0 to 0.9.2 and from [Tequila](https://github.com/recompdev/tequila) 0.5.0 to 0.8.1. It is made for NVIDIA RTX cards from 6 GB to 12 GB and more. It is an unofficial community project and is not affiliated with Rockstar Games or Take-Two Interactive.
+Water is a custom port (fork) of VODKA 0.8.1 by skuza (its own page is offline now) for Windows, with selected fixes from VODKA 0.9.0 to 0.9.2 and from [Tequila](https://github.com/recompdev/tequila) 0.5.0 to 0.8.2. It is made for NVIDIA RTX cards from 6 GB to 12 GB and more. It is an unofficial community project and is not affiliated with Rockstar Games or Take-Two Interactive.
 
 > **License and credits (GPL-3.0-or-later)**
 > Water is free and open-source software licensed under the GNU General Public License v3.0 or later ([LICENSE](LICENSE)).
 > Its engine is a fork of **VODKA** by **skuza**, with work from **Tequila** by **recompdev** (Xmarc). See [ATTRIBUTION.md](ATTRIBUTION.md) for all upstream projects and contributors.
 > **No game files, copyrighted game assets, or proprietary NVIDIA/AMD/Intel/Microsoft runtime DLLs are distributed in this repository or its releases.**
 
-## What is new in 0.3.1
+## What is new in 0.4.0
 
-- **False shader warning fixed.** In 0.2.0 and 0.3.0 the System page said "Shader replacements: Fix needed" on every PC, although the files were fine.
-- **Native mode: all pipelines before the first play.** In 0.3.0, PCs without earlier plays only prepared 2,682 of about 104,000 pipelines, and the rest came while playing, with stutters.
-
-## What is new in 0.3.0
-
-- **Native mode (experimental, off by default).** Runs the game as a Windows program that is made on your PC from your own files, instead of translating the console version while you play. See below.
-- **Smoother driving in the classic mode.** Finer texture levels are sent in small portions per frame, by how much video memory is free. Single frames no longer wait for a large batch of them.
-- **XeSS frame generation** gets the right frame times.
-- **Fewer crashes at the start.** Three guards for known crashes of the classic mode.
-- **Less RAM in use.** The memory of the NVIDIA driver's shader files is given back in more cases.
+- **Native mode is now Tequila 0.8.2.** Fewer stutters, steadier video memory on small cards (6 GB cards may use up to 5.5 GB), a faster first load, and new button pictures.
+- **DLSS 5 (Neural Rendering) that stays on.** It no longer pauses too early on 6 GB cards, **Force on** never pauses it, and all of its own options are in the launcher: passes, style, strength, detail, local tone, skin detail, color, auto mask and preset. (Native only)
+- **XeSS frame generation** no longer waits for the screen's refresh, so G-Sync and FreeSync can follow it.
+- **Mod Manager:** install, switch, order and remove mods, with collections, updates and undo.
+- **A new launcher look** with live water behind it. It stands still while you play. **Settings → Launcher → Animations** turns it off.
+- **Fewer shader hitches in Native** where memory is short, and **tree quality** above the game's own level works.
+- **Experimental:** Path Tracing, and XeSS as the engine for multi frame generation (XeMFG). Both are off by default, and nobody has tested them in Water yet.
 
 The full list is in [CHANGELOG.md](CHANGELOG.md). What was left out, and why, is in [DECISIONS.md](DECISIONS.md).
 
@@ -31,6 +28,7 @@ Turn on **Native mode** on the **Play** page, then press **Play**. The same swit
 - **Same saves and settings as classic.** Before the first Native start your saves are copied once to `saves-before-native`.
 - **If it cannot start, the classic mode starts instead.** The reason is in the log.
 - Before the game a window says that shaders are loading, for at most 75 seconds. **Play now** skips the wait, but you may see more stutters then.
+- **DLSS 5** has its own options under **Settings → Graphics → Experimental** while it is on. It costs many FPS. On 6 GB cards 75% resolution is lighter than 100%, and **Force on** can overfill the video memory, which stutters.
 - With the **Max FPS** preset, Native shows trees and objects in detail for twice as long as classic does.
 
 It was only played on one PC (RTX 4050 Laptop 6 GB, 16 GB RAM). Other cards may behave differently, so please report what you see.
@@ -55,7 +53,11 @@ If a 6 GB card stutters or runs out of memory, choose **Low VRAM (6 GB)**. It is
 
 - **Lights on water at night can flicker.** It comes from the game's own reflections, with and without Beer RR, and shows most at a low render resolution such as Max FPS.
 - **Faint squares in the sky or on the road** can show when you drive toward a low sun. If you see them, turn **Dark screen edges** off (Settings, Graphics, Effects) and restart the game.
-- **Native mode is new.** It was tested on one PC only. Among tall buildings the graphics card can be the limit, and frame rates drop there.
+- **Native mode is still experimental.** It was tested on one PC only. Among tall buildings the graphics card can be the limit, and frame rates drop there.
+- **DLSS 5 on small cards.** At 100% it takes about 300 MB of video memory and lowers the frame rate. With Force on, a full 6 GB card can stutter.
+- **Little free RAM causes hitches in Native.** With 16 GB, close the browser and other large programs before you play.
+- **XeSS frame generation can show tearing lines** on screens without G-Sync or FreeSync. Turn V-Sync on then.
+- **The Mod Manager's page is in English only.**
 - **Beer RR needs video memory.** On a 6 GB card it goes over the budget, which can cost FPS.
 - Presets leave the settings under **Advanced** as they are. Use the reset button there to undo your own changes.
 
@@ -95,8 +97,8 @@ Automatic updates are off. Water never downloads or installs a VODKA or Tequila 
 ## Repository layout
 
 - `engine-src\` - engine source tree (a fork of VODKA v0.8.1). Upstream documents inside it still use the VODKA name.
-- `engine-src\native\` - source of the Native mode, from Tequila v0.8.1, with workspaces of its own.
-- `launcher-src\` - launcher source tree. Its build also reads `crates\larp-game` and `shaders\replace` beside it.
+- `engine-src\native\` - source of the Native mode, from Tequila v0.8.2, with workspaces of its own.
+- `launcher-src\` - launcher source tree. Its build also reads `crates\larp-game`, `native\crates\larp-modman` and `shaders\replace` beside it.
 
 ## Build from source
 

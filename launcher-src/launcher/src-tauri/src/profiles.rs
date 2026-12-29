@@ -151,6 +151,9 @@ fn portable_launch(json: &str) -> Result<LaunchOptions> {
         "autoMinimize",
         "autoRuntimes",
         "gpuCrashDiagnostics",
+        "dlssInt8FgEngine",
+        "xemfgStandalone",
+        "rdna2ShadowFix",
     ] {
         fields.remove(local_key);
     }

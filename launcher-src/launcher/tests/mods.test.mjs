@@ -55,6 +55,17 @@ test('the active headline excludes shadowed duplicates and conflicting native mo
   assert.match(html, /Duplicate name/)
 })
 
+test('below the Mod Manager are only the main switch, extra folders and VISE', async () => {
+  globalThis.document = { documentElement: {} }
+  await setLanguage('en')
+  const html = renderMods(fixture(), 'other', false, false, true)
+  assert.doesNotMatch(html, /<h1|side-card|&lt;x&gt;/)
+  assert.match(html, /Native mods[^]*a\.dll[^]*VISE[^]*one\.luau[^]*id="mods-browse"/)
+  assert.equal(renderMods(undefined, '', false, false, true), '')
+  // Without the manager the page is whole.
+  assert.match(renderMods(fixture(), 'other', false, false), /<h1[^]*&lt;x&gt;[^]*side-card/)
+})
+
 test('busy state prevents changes but leaves browsing and refresh available', () => {
   const list = fixture()
   const html = renderMods(list, 'other', false, true)

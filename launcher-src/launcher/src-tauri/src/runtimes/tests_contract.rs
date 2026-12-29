@@ -21,7 +21,7 @@ fn windows_catalog_is_ordered_and_lookup_accepts_only_exact_package_ids() {
             "dlss-int8",
             "dlss-int8",
             "pinned",
-            "dlssg_sm86.dll dlssg_sm86/backend/sm86_backend.dll dlssg_sm86/kernels/fg_kernels.dll \
+            "dlssg_sm86.dll dlssg_sm86/backend/sm86_backend.dll dlssg_sm86/kernels/fg_kernels.dll dlssg_sm86/xefg/xefg_kernels.dll \
           dlssg_sm86/runtime/nvngx_dlssg.dll dlssg_sm86/sr/nvngx_dlss.dll dlssg_sm86/sr/sr_kernels.dll \
           dlssg_sm86/rr/nvngx_dlssd.dll dlssg_sm86/rr/rr_kernels.dll THIRD_PARTY_NOTICES.txt",
         ),

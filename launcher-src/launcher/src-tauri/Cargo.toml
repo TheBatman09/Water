@@ -1,6 +1,6 @@
 [package]
 name = "water-launcher"
-version = "0.3.1"
+version = "0.4.0"
 edition = "2024"
 
 [workspace]
@@ -10,10 +10,14 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 anyhow = "1"
+hex = "0.4"
 quick-xml = "0.42"
 regex = "1"
+# The Mod Manager's work, which the Native mode shares.
+larp-modman = { path = "../../native/crates/larp-modman" }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 same-file = "1"
+ring = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 sha2 = "0.10"
@@ -22,6 +26,7 @@ tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
 tempfile = "3"
 tokio-util = { version = "0.7", features = ["rt"] }
+url = "2"
 zip = { version = "4", default-features = false, features = ["deflate"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

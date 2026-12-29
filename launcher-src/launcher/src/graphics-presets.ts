@@ -249,7 +249,7 @@ export function smartFrameGeneration(enabled = true): GraphicsPreset {
   const multiplier = state.config.linux?.pins.frame_generation ?? '2x'
   const { provider, streamlineReady, mfgReady } = dlssFgStackState(multiplier, 'dlss')
   // Never trade away the player's neural rendering preference in an automatic preset.
-  const unlock = provider === 'unlocker' && streamlineReady && mfgReady && settingValue('neural_rendering') !== 'on'
+  const unlock = provider === 'unlocker' && streamlineReady && mfgReady && !settingValue('neural_rendering').endsWith('on')
   const dlss = streamlineReady && (provider === 'native' || provider === 'int8' || unlock)
   return {
     launch: { useMfgUnlocker: unlock },

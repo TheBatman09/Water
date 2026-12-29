@@ -23,9 +23,10 @@ export type ModChange =
   | { kind: 'file'; path: string }
   | { kind: 'plugin' | 'script'; name: string }
 
-export function renderMods(list: ModList | undefined, extra: string, nativeOff: boolean, busy: boolean) {
+/** `managed`: the Mod Manager stands above and has the mods folder; here is what it does not have. */
+export function renderMods(list: ModList | undefined, extra: string, nativeOff: boolean, busy: boolean, managed = false) {
   const refresh = `<button type="button" class="btn" id="mods-refresh" data-action="mods-refresh">${icons.refresh}${esc(t('Refresh'))}</button>`
-  if (!list) return refresh
+  if (!list) return managed ? '' : refresh
   const openButton = (kind: string, label: string, style = '') =>
     `<button type="button" class="btn ${style}" data-action="mods-open" data-folder="${kind}" id="mods-open-${kind}">${icons.folder}${esc(label)}</button>`
   function folder(kind: string, path: string, title: string) {
@@ -43,7 +44,7 @@ export function renderMods(list: ModList | undefined, extra: string, nativeOff: 
   const disabled = nativeOff || list.noMods
   const paused = t('Inactive')
   const conflict = t('File conflict')
-  const native = list.folders.map(dir => {
+  const native = list.folders.filter(dir => !managed || !dir.default).map(dir => {
     const kind = dir.default ? 'default' : 'extra'
     const title = dir.fromEnv ? 'LARP_MODS_DIR' : dir.default ? t('Mods folder') : t('Extra mods folder')
     const files = list.mods.filter(file => file.folder === dir.path)
@@ -70,18 +71,19 @@ export function renderMods(list: ModList | undefined, extra: string, nativeOff: 
       ${vise.scripts.length ? `<p class="mod-note">${esc(t('Scripts require vise-luau.asi.'))} ${vise.watch ? '' : esc(t('Live reload is off.'))}</p>` : ''}
     </section>` : ''
   const on = list.mods.filter(file => file.enabled && !file.conflict && !file.shadowed).length
+  const master = row(t('Native mods'), { kind: 'native' }, !disabled, list.noMods ? 'LARP_NO_MODS=1' : '', list.noMods)
   return `<div class="mods-page">
-    <div class="page-head">
+    ${managed ? master : `<div class="page-head">
       <div><h1>${esc(!list.mods.length ? t('No native mods found.') : disabled ? t('Mods are off') : t('{0} of {1} mods are on', on, list.mods.length))}</h1>
         <p>${esc(t('Changes apply the next time you play.'))}</p></div>
-      ${row(t('Native mods'), { kind: 'native' }, !disabled, list.noMods ? 'LARP_NO_MODS=1' : '', list.noMods)}
-    </div>
-    <div class="page-cols"><div class="page-main mod-list">
+      ${master}
+    </div>`}
+    <div class="${managed ? '' : 'page-cols'}"><div class="page-main mod-list">
     ${busy ? `<p class="callout" role="status">${esc(t('Stop the current operation before changing mods.'))}</p>` : ''}
     ${list.warnings.length ? `<details class="mod-warning"><summary>${esc(t('Check your mod folders.'))}</summary>
       ${list.warnings.map(warning => `<bdi class="mod-path">${esc(warning)}</bdi>`).join('')}</details>` : ''}
     <section class="mod-group${disabled ? ' is-off' : ''}">
-      ${list.folders.length ? native : `<p class="mod-note">${esc(t('Check the game folder and Water engine in Settings → Launcher → Folders.'))}</p>`}
+      ${list.folders.length || managed ? native : `<p class="mod-note">${esc(t('Check the game folder and Water engine in Settings → Launcher → Folders.'))}</p>`}
     </section>
     ${visePanel}
     <div class="mod-folder extra-folder">
@@ -97,11 +99,11 @@ export function renderMods(list: ModList | undefined, extra: string, nativeOff: 
     <div class="mod-folder"><p>${esc(t('Check Logs for mods that failed to load.'))}</p>
       <button type="button" class="btn" data-tab="Logs">${esc(t('Logs'))}</button></div>
     </div>
-    <aside class="side-card">
+    ${managed ? '' : `<aside class="side-card">
       <h2>${esc(t('Add a mod'))}</h2>
       <p>${esc(t('Only add mods you trust. Copy .dll or .asi files directly into the mods folder.'))}</p>
       ${list.folders.some(dir => dir.default) ? openButton('default', t('Open mods folder')) : ''}
       ${refresh}
-    </aside></div>
+    </aside>`}</div>
   </div>`
 }

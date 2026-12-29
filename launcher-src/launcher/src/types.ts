@@ -46,10 +46,13 @@ export interface LaunchOptions {
   lowVram: boolean
   /** Experimental: the game's Windows program in place of the classic mode. */
   native: boolean
+  xboxTriggers: boolean
   ultimateEdition: boolean
   viceCityPack: boolean
   dlssPreset: string
   dlssInt8: string
+  /** What the DLSS INT8 package generates frames with. */
+  dlssInt8FgEngine: string
   rt: string
   mipBias: number | null
   subrenderWorkers: number
@@ -75,6 +78,9 @@ export interface LaunchOptions {
   dsHaptics: boolean
   dstorageCacheGb: number | null
   useMfgUnlocker: boolean
+  /** The MFG Unlocker generates with Intel XeSS ("XeMFG standalone"). */
+  xemfgStandalone: boolean
+  rdna2ShadowFix: boolean
   mfgUnlocker: string
 }
 

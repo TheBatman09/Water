@@ -149,7 +149,7 @@ function measure(hw: Hardware | undefined, launch: LaunchOptions, values: Values
   const extra = Math.max(0, round(delta * m.feature_rate))
   if (rr) add('ray_reconstruction', 'Ray Reconstruction',
     m.rr[tier] + (raw ? m.raw : 0) - (s.dlssInt8 !== 'off' ? m.int8_discount : 0) + extra, 'experimental')
-  if (nvidia && enabled && s.neuralRendering === 'on' && !linux) {
+  if (nvidia && enabled && (s.neuralRendering === 'on' || s.neuralRendering === 'force on') && !linux) {
     const nr = ['25%', '50%', '75%'].includes(s.neuralRenderingScale) ? parseInt(s.neuralRenderingScale) / 100 : 1
     add('neural_rendering', 'Neural Rendering',
       m.neural_base + round(m.neural_rate * (out / (m.output_pixels / 1e6)) * nr * nr), 'experimental')

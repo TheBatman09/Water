@@ -50,6 +50,17 @@ fn native_is_off_by_default_and_plays_with_the_same_saves() {
     assert_eq!(env(Kind::Play, &cfg, "LARP_SKIP_INTRO"), None);
     cfg.launch.skip_intro = true;
     assert_eq!(env(Kind::Play, &cfg, "LARP_SKIP_INTRO").as_deref(), Some("on"));
+    assert!(cfg.launch.xbox_triggers);
+    assert_eq!(env(Kind::Play, &cfg, "LARP_IMPULSE_TRIGGERS"), None);
+    cfg.launch.xbox_triggers = false;
+    assert_eq!(env(Kind::Play, &cfg, "LARP_IMPULSE_TRIGGERS").as_deref(), Some("0"));
+    for name in ["LARP_RDNA2_BENT_CONES", "LARP_RDNA2_NIGHT_SHADOWS"] {
+        assert_eq!(env(Kind::Play, &cfg, name), None);
+    }
+    cfg.launch.rdna2_shadow_fix = false;
+    for name in ["LARP_RDNA2_BENT_CONES", "LARP_RDNA2_NIGHT_SHADOWS"] {
+        assert_eq!(env(Kind::Play, &cfg, name).as_deref(), Some("0"));
+    }
 }
 
 #[test]
@@ -792,27 +803,132 @@ fn an_inherited_xess_rate_keeps_every_dlss_hook_out() {
 }
 
 #[test]
-fn mfg_first_launch_menu_is_marked_seen() {
+fn mfg_settings_are_settled_and_the_players_own_stay() {
     assert_eq!(
-        mfg_menu_marked_seen("").unwrap(),
-        "[Overlay]\r\nFirstLaunchMenuShown=1\r\n"
+        mfg_ui_settled("").unwrap(),
+        "[Overlay]\r\nFirstLaunchMenuShown=1\r\n\r\n[SceneFeed]\r\nEnabled=0\r\n"
     );
     assert_eq!(
-        mfg_menu_marked_seen("[Overlay]\nLayoutScale=1.5\n[Diagnostics]\nLogging=0\n").unwrap(),
-        "[Overlay]\r\nLayoutScale=1.5\r\nFirstLaunchMenuShown=1\r\n[Diagnostics]\r\nLogging=0\r\n"
+        mfg_ui_settled("[Overlay]\nLayoutScale=1.5\n[SceneFeed]\nEnabled=1\n").unwrap(),
+        "[Overlay]\r\nLayoutScale=1.5\r\nFirstLaunchMenuShown=1\r\n[SceneFeed]\r\nEnabled=1\r\n"
     );
     assert_eq!(
-        mfg_menu_marked_seen("[Overlay]\r\nFirstLaunchMenuShown=0\r\n").unwrap(),
-        "[Overlay]\r\nFirstLaunchMenuShown=1\r\n"
-    );
-    assert_eq!(
-        mfg_menu_marked_seen("[overlay]\nFirstLaunchMenuShown = 1\n"),
+        mfg_ui_settled("[overlay]\nFirstLaunchMenuShown = 1\n[SceneFeed]\nEnabled=0\n"),
         None
     );
-    assert_eq!(
-        mfg_menu_marked_seen("[Diagnostics]\nLogging=0").unwrap(),
-        "[Diagnostics]\r\nLogging=0\r\n\r\n[Overlay]\r\nFirstLaunchMenuShown=1\r\n"
-    );
+}
+
+#[cfg(windows)]
+#[test]
+fn xemfg_reaches_a_start_only_when_it_is_on_and_everything_is_there() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let mut cfg = shader_config(root);
+    for (dir, file) in [("mfg", "MFGUnlocker.dll"), ("streamline", "sl.interposer.dll"), ("xess", "libxess_fg.dll"), ("xess", "libxell.dll")] {
+        fs::create_dir_all(root.join(dir)).unwrap();
+        fs::write(root.join(dir).join(file), file).unwrap();
+    }
+    fs::create_dir_all(root.join("native")).unwrap();
+    let on = |cfg: &Config, kind, arch: fn() -> Option<String>| {
+        let child = prepare_command_for_gpu(cfg, root, kind, None, arch).unwrap();
+        (child_env(&child, "LARP_XEMFG").is_some(), child_env(&child, "LARP_MFG_UNLOCKER").is_some())
+    };
+    let (rtx50, amd): (fn() -> Option<String>, fn() -> Option<String>) = (|| Some("blackwell".into()), || None);
+    let pair = root.join("mfg/RTXMFG-XeSS");
+    let json = |dir: &str| root.join(dir).join("MFG-Unlocker/RTXMFG-Universal.json");
+
+    // Off, with all of it installed: the start of before, and no file more.
+    set_frame_generation(&cfg, "dlss", "2x");
+    assert_eq!(on(&cfg, Kind::Play, rtx50), (false, false));
+    assert!(!pair.exists() && !json("").exists());
+
+    // On: also for a card whose DLSS needs no unlocker, and for a program in the folder `native`.
+    cfg.launch.xemfg_standalone = true;
+    cfg.launch.use_mfg_unlocker = false;
+    assert_eq!(on(&cfg, Kind::Shaders, rtx50), (false, false));
+    assert!(!json("").exists());
+    assert_eq!(on(&cfg, Kind::Play, rtx50), (true, true));
+    assert!(pair.join("libxess_fg.dll").is_file() && pair.join("libxell.dll").is_file());
+    assert!(fs::read_to_string(json("")).unwrap().contains("\"xemfgStandalone\":1"));
+    assert!(!json("native").exists());
+    cfg.launch.native = true;
+    assert_eq!(on(&cfg, Kind::Play, rtx50), (true, true));
+    assert!(json("native").is_file());
+
+    // Never two that generate: there Auto and DLSS mean FSR without an RTX card.
+    assert_eq!(on(&cfg, Kind::Play, amd), (false, false));
+    set_frame_generation(&cfg, "xess", "2x");
+    assert_eq!(on(&cfg, Kind::Play, rtx50), (false, false));
+    set_frame_generation(&cfg, "default", "off");
+    fs::remove_dir_all(root.join("streamline")).unwrap();
+    assert_eq!(on(&cfg, Kind::Play, amd), (true, true), "it needs no Streamline");
+    fs::remove_dir_all(root.join("xess")).unwrap();
+    fs::remove_dir_all(&pair).unwrap();
+    assert_eq!(on(&cfg, Kind::Play, amd), (false, false), "no XeSS runtime: the game starts all the same");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_dlss_int8_installed_by_hand_keeps_other_frame_hooks_out() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let mut cfg = shader_config(root);
+    for (dir, file) in [("mfg", "MFGUnlocker.dll"), ("streamline", "sl.interposer.dll"), ("mods", "x")] {
+        fs::create_dir_all(root.join(dir)).unwrap();
+        fs::write(root.join(dir).join(file), b"marker").unwrap();
+    }
+    set_frame_generation(&cfg, "dlss", "2x");
+    let on = |cfg: &Config, name: &str| {
+        let child = prepare_command_for_gpu(cfg, root, Kind::Play, None, || Some("ampere".into())).unwrap();
+        child_env(&child, name).is_some()
+    };
+    // Another mod's file by that name is none.
+    fs::write(root.join("version.dll"), b"MZ another mod").unwrap();
+    assert!(on(&cfg, "LARP_MFG_UNLOCKER"));
+    for file in [root.join("winmm.dll"), root.join("mods/dxgi.dll")] {
+        fs::write(&file, b"MZ DlssgProxy_Name\0").unwrap();
+        assert!(!on(&cfg, "LARP_MFG_UNLOCKER"));
+        cfg.launch.dlss_int8 = "m-int8".into();
+        assert!(!on(&cfg, "LARP_DLSS_INT8"));
+        cfg.launch.dlss_int8 = "off".into();
+        // It leaves the frames to others.
+        let ini = file.with_file_name("dlssg_sm86.ini");
+        fs::write(&ini, "[Other]\r\nEnabled=0\r\n").unwrap();
+        assert!(!on(&cfg, "LARP_MFG_UNLOCKER"));
+        fs::write(&ini, "[General]\r\nEnabled=0\r\n").unwrap();
+        assert!(on(&cfg, "LARP_MFG_UNLOCKER"));
+        fs::remove_file(ini).unwrap();
+        fs::remove_file(file).unwrap();
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn int8_names_xess_only_where_it_generates() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let mut cfg = shader_config(root);
+    fs::create_dir_all(root.join("streamline")).unwrap();
+    fs::write(root.join("streamline/sl.interposer.dll"), b"marker").unwrap();
+    cfg.launch.dlss_int8 = "m-int8".into();
+    let engine = |cfg: &Config, arch| {
+        let child = prepare_command_for_gpu(cfg, root, Kind::Play, None, arch).unwrap();
+        child_env(&child, "LARP_DLSS_INT8_FG_ENGINE").map(|value| value.to_owned())
+    };
+    let (rtx30, rtx50): (fn() -> Option<String>, fn() -> Option<String>) = (|| Some("ampere".into()), || Some("blackwell".into()));
+    set_frame_generation(&cfg, "dlss", "2x");
+    assert_eq!(engine(&cfg, rtx30), None);
+    cfg.launch.dlss_int8_fg_engine = "xess".into();
+    assert_eq!(engine(&cfg, rtx30), Some("xess".into()));
+    assert_eq!(engine(&cfg, rtx50), Some("xess".into()));
+    set_frame_generation(&cfg, "fsr", "2x");
+    assert_eq!(engine(&cfg, rtx30), Some("xess".into()), "ready for DLSS in F10");
+    assert_eq!(engine(&cfg, rtx50), None);
+    set_frame_generation(&cfg, "xess", "2x");
+    assert_eq!(engine(&cfg, rtx30), None);
+    cfg.launch.dlss_int8 = "off".into();
+    set_frame_generation(&cfg, "dlss", "2x");
+    assert_eq!(engine(&cfg, rtx30), None);
 }
 
 #[test]
@@ -938,7 +1054,7 @@ fn every_key_prepare_command_sets_is_managed() {
             "{key} is set by prepare_command but not managed"
         );
     }
-    for def in SETTINGS {
+    for def in SETTINGS.iter() {
         if let Some(key) = def.env {
             assert!(
                 is_managed_larp_env(&key.to_ascii_uppercase()),
@@ -1137,13 +1253,13 @@ fn unreadable_mfg_settings_are_left_alone() {
     prepare_command(&config, &root, Kind::Play).unwrap();
     assert_eq!(
         fs::read(&ini).unwrap(),
-        b"[Overlay]\r\nFirstLaunchMenuShown=1\r\n"
+        b"[Overlay]\r\nFirstLaunchMenuShown=1\r\n\r\n[SceneFeed]\r\nEnabled=0\r\n"
     );
     fs::write(&ini, b"[Overlay]\r\nLayoutScale=1.5\r\n").unwrap();
     prepare_command(&config, &root, Kind::Play).unwrap();
     assert_eq!(
         fs::read(&ini).unwrap(),
-        b"[Overlay]\r\nLayoutScale=1.5\r\nFirstLaunchMenuShown=1\r\n"
+        b"[Overlay]\r\nLayoutScale=1.5\r\nFirstLaunchMenuShown=1\r\n\r\n[SceneFeed]\r\nEnabled=0\r\n"
     );
 }
 

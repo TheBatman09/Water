@@ -2002,6 +2002,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "larp-modman"
+version = "0.8.2"
+
+[[package]]
 name = "libappindicator"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4459,12 +4463,15 @@ dependencies = [
 
 [[package]]
 name = "water-launcher"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "anyhow",
+ "hex",
+ "larp-modman",
  "quick-xml",
  "regex",
  "reqwest 0.12.28",
+ "ring",
  "rustix",
  "same-file",
  "serde",
@@ -4476,6 +4483,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tempfile",
  "tokio-util",
+ "url",
  "windows 0.61.3",
  "zip",
 ]

@@ -723,7 +723,8 @@ pub const SETTINGS: &[Setting] = &[
         label: "Neural Rendering (DLSS 5)",
         about: "Off by default. Native Windows + upscaler. Get Runtimes in System. RTX 50 uses NVIDIA-signed NGX. RTX 20/30/40 uses hash-pinned openNR.",
         target: Target::NeuralRendering,
-        choices: &[c("off", 0.0), c("on", 1.0)],
+        // ("force on" is Native's: never paused for want of memory. Classic never pauses it.)
+        choices: &[c("off", 0.0), c("on", 1.0), c("force on", 2.0)],
         when: When::Now,
         env: None,
     },

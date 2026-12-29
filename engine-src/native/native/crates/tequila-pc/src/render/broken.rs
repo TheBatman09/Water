@@ -56,6 +56,11 @@ impl Broken {
         self.all().contains_key(&name)
     }
 
+    /// The programs of those on it.
+    pub(super) fn programs(&self) -> Vec<String> {
+        self.all().values().cloned().collect()
+    }
+
     /// The pipeline is on the list from now on. (Written whole, beside the old one: there are few.)
     pub(super) fn add(&self, name: Name, of: &str) {
         let mut all = self.all();
@@ -178,6 +183,7 @@ pub(super) mod tests {
 
     /// Programs' hashes with a comma between them: a process with this crashes when it makes a pipeline of one. Behind one with `?` it does so only as
     /// long as the file [`ONCE`] names is not there, which it makes. Of one with `!` it takes memory instead, until somebody ends it.
+    /// One with `~` crashes only as long as ours runs and not the title's own ([`super::super::theirs`]).
     pub(in crate::render) const CRASHES: &str = "TEQUILA_TEST_CRASHES";
     pub(in crate::render) const ONCE: &str = "TEQUILA_TEST_CRASHED";
     /// So many bytes it takes at a time, ten times a second for four seconds.
@@ -198,7 +204,11 @@ pub(super) mod tests {
             return;
         }
         let first = || std::fs::File::create_new(std::env::var(ONCE).expect("a file")).is_ok();
-        let crashes = all.split(',').any(|hash| of.contains(hash.trim_end_matches('?')) && (!hash.ends_with('?') || first()));
+        let ours = |hash: &str| !u64::from_str_radix(hash, 16).is_ok_and(crate::render::theirs::wanted);
+        let crashes = all.split(',').any(|hash| match hash.strip_suffix('~') {
+            Some(hash) => of.contains(hash) && ours(hash),
+            None => of.contains(hash.trim_end_matches('?')) && (!hash.ends_with('?') || first()),
+        });
         if crashes {
             // (So that the others have begun with something, too.)
             std::thread::sleep(std::time::Duration::from_millis(100));

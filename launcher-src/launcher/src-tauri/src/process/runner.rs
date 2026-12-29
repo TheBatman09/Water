@@ -188,6 +188,12 @@ impl Runner {
                 let _ = window.set_focus();
             }
             let cancelled = runner.active.lock().unwrap().cancelled;
+            if kind == Kind::Play
+                && !cancelled
+                && let Err(e) = crate::modman::library::session(&root, result.as_ref().is_ok_and(|r| r.exit.success()))
+            {
+                output.note(format!("Mod Manager: {e}"));
+            }
             // A signal delivery or wait error is a failure even after Stop.
             output.status.cancelled =
                 cancelled && result.as_ref().err().is_none_or(|e| e.is::<Cancelled>());

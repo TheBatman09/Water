@@ -31,7 +31,7 @@ mod menu;
 mod panels;
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
 use larp_game::hooks::SettingsManager;
@@ -1207,6 +1207,47 @@ unsafe fn apply_draw_scale(block: *mut u8, opts: &[Opt], scale: Option<f64>) {
     }
 }
 
+/// The least `lens_flares_screen_res_div_exponent` (`2..=4`) at which the bright
+/// parts the lens flares are made of stay at most 180 lines tall, as on the
+/// console. Below it the stars around lamps at night are larger above 1080p and
+/// with an upscaler. From Tequila v0.8.2-rc2 (#201, by Sebastiannnnnnnnnnnnnnnn,
+/// after larp-more-better and neon-flamingo; GPL-3.0-or-later).
+fn lens_flares_min_div((out_w, out_h): (u32, u32), external_upscaler: bool) -> u32 {
+    let (pw, ph) = if external_upscaler { (out_w, out_h) } else { (out_w * 2 / 3, out_h * 2 / 3) };
+    let mut div = 2u32;
+    while div < 4 && (ph >> div) > 180 {
+        div += 1;
+    }
+    while div > 2 && (pw.max(ph) >> div) < 128 {
+        div -= 1;
+    }
+    div
+}
+
+/// Holds the lens flares at [`lens_flares_min_div`] or above
+/// (`LARP_LENS_FLARES_ABOVE_RETAIL=1`: as they are).
+///
+/// # Safety
+/// `block` must be the title's settings block, writable.
+unsafe fn hold_lens_flares(block: *mut u8, opts: &[Opt]) {
+    static FREE: OnceLock<bool> = OnceLock::new();
+    if *FREE.get_or_init(|| std::env::var("LARP_LENS_FLARES_ABOVE_RETAIL").is_ok_and(|v| v.trim() == "1")) {
+        return;
+    }
+    let size = RUN_OUTPUT.lock().unwrap_or_else(|e| e.into_inner()).size;
+    let Some(o) = opts.iter().find(|o| o.def.key == "lens_flares_screen_res_div_exponent") else { return };
+    // SAFETY: a field of the table in the caller's block.
+    let Some(is) = (unsafe { get(block, o.def.target) }) else { return };
+    let least = f64::from(lens_flares_min_div(size, larp_gpu::dlss::external_requested()));
+    if size.0 == 0 || size.1 == 0 || is >= least {
+        return;
+    }
+    // SAFETY: as above, and writable (the caller).
+    unsafe { put(block, o.def.target, least) };
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| tracing::info!("settings: lens flares held at {least} (from {is}) for {}x{} (LARP_LENS_FLARES_ABOVE_RETAIL=1 lets them be)", size.0, size.1));
+}
+
 /// At the entry of `frame_settings_mgr_apply(manager, block, flag)`: our
 /// values into `block`, which the title is about to make current; the
 /// title's own values read from it first where ours are not in it.
@@ -1289,6 +1330,8 @@ pub unsafe fn applying(block: *mut u8) {
     }
     // SAFETY: the caller's block, writable.
     unsafe { ui_layout(block, first) };
+    // SAFETY: as above; the output's size is known from here on.
+    unsafe { hold_lens_flares(block, &s.opts) };
     if HDR_STEP.load(Ordering::Acquire) == STEP_GIVEN {
         if let Some(at) = black_level_at() {
             // SAFETY: the caller's block, writable; a field of the table.
@@ -1838,6 +1881,17 @@ fn thread() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lens_flares_stay_as_large_as_on_the_console() {
+        for (size, upscaled, least) in [
+            ((1280, 720), true, 2), ((1920, 1080), true, 3), ((2560, 1440), true, 3), ((3440, 1440), true, 3), ((3840, 2160), true, 4),
+            ((1920, 1080), false, 2), ((2560, 1440), false, 3), ((3840, 2160), false, 3),
+        ] {
+            assert_eq!(lens_flares_min_div(size, upscaled), least, "{size:?} {upscaled}");
+        }
+        assert!(SETTINGS.iter().any(|d| d.key == "lens_flares_screen_res_div_exponent"));
+    }
 
     #[test]
     fn taa_off_survives_boot_and_live_upscaler_switches() {
@@ -2778,6 +2832,7 @@ mod tests {
         assert_eq!(parse(def, "default"), Some(None));
         assert_eq!(parse(def, "off"), Some(Some(0)));
         assert_eq!(parse(def, "on"), Some(Some(1)));
+        assert_eq!(parse(def, "force on"), Some(Some(2)));
         assert_eq!(parse(def, "unknown"), None);
     }
 

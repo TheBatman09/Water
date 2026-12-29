@@ -4,8 +4,9 @@
 //! Windows says what it gives us of the card. The player may want the game to stay under less ([`set_most`]). And with [`set_beside`] the textures of the
 //! files go into ordinary memory where the card would come nearer than a tenth to that: the card reads them there over the bus, which is slow, but
 //! what it draws into and its structures for rays keep their places. (Without it Windows chooses what goes, and brings it back late.)
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::Relaxed};
+use std::sync::{Once, OnceLock};
+use std::time::Instant;
 
 use windows::Win32::Graphics::Direct3D12::{D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, D3D12_HEAP_PROPERTIES, D3D12_HEAP_TYPE_CUSTOM, D3D12_MEMORY_POOL_L0};
 use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
@@ -34,10 +35,66 @@ pub(super) fn tuned(room: u64) -> bool {
     (1..=(8 << 30)).contains(&room) && trims().tune_8gb
 }
 
+/// What Windows gives the game of a card of 6 GB is 768 MiB less than the card has: 5,152 of an RTX 4050's 5,920 MiB. The game needs 5.0 to 5.6 GiB
+/// there, so with the usual margins below that figure its memory was short all the time. v0.7.2 went on to 5.6 GiB by itself, and its long frames became
+/// many only from 5.75 GiB on. So such a card counts as one with 5.5 GiB, while Windows gives it what is usual and puts nothing of ours away.
+/// `LARP_PC_VRAM_6GB_OPT=0`: what Windows says, with the usual margins.
+const SIX_ROOM: u64 = 5632 << 20;
+/// Cards of 6 GB by what they say they have. (Something stays for the desktop beside [`SIX_ROOM`].)
+const SIX_CARDS: std::ops::RangeInclusive<u64> = 5888 << 20..=6400 << 20;
+/// With less than this from Windows others want the card, too.
+const SIX_LEAST: u64 = 5 << 30;
+/// After Windows put some of ours away its own figure holds for so many milliseconds more.
+const SIX_AWAY_MS: u64 = 30_000;
+
+/// Whether nothing of ours lies outside the card (`outside` bytes do), nor did a while ago.
+fn calm(outside: u64, now: u64, until: &AtomicU64) -> bool {
+    if outside >= super::strayed::WORTH_A_WORD {
+        until.store(now + SIX_AWAY_MS, Relaxed);
+        return false;
+    }
+    now >= until.load(Relaxed)
+}
+
+/// Whether the renderer's card is one of 6 GB that may go up to [`SIX_ROOM`] now. (Under Wine nobody says what was put away.)
+fn six() -> bool {
+    static BEGAN: OnceLock<Instant> = OnceLock::new();
+    static WINE: OnceLock<bool> = OnceLock::new();
+    static UNTIL: AtomicU64 = AtomicU64::new(0);
+    super::card::get().is_some_and(|card| SIX_CARDS.contains(&card.memory))
+        && trims().tune_6gb
+        && !*WINE.get_or_init(crate::panels::f1::base::rig::on_wine)
+        && calm(super::strayed::bytes(), BEGAN.get_or_init(Instant::now).elapsed().as_millis() as u64, &UNTIL)
+}
+
+/// Of `bytes` that Windows gives, what counts as the whole on such a card (`six`), and on any other.
+fn raised(bytes: u64, six: bool) -> u64 {
+    if six && bytes >= SIX_LEAST { bytes.max(SIX_ROOM) } else { bytes }
+}
+
+/// Whether the renderer's card is one of 6 GB that is looked after as such, whatever counts as its room at the moment.
+pub(super) fn is_six() -> bool {
+    super::card::get().is_some_and(|card| SIX_CARDS.contains(&card.memory)) && trims().tune_6gb
+}
+
+/// So much of `room` is left free, or memory is short; with generated pictures more, for caches only.
+pub(super) fn margin(room: u64, fg: bool) -> u64 {
+    margin_of(fg, (SIX_LEAST..=SIX_ROOM).contains(&room) && six())
+}
+
+/// (On a card of 6 GB it is short from 5 GiB on, just below what Windows gives.)
+fn margin_of(fg: bool, six: bool) -> u64 {
+    match (six, fg) {
+        (true, false) => 512 << 20,
+        (true, true) | (false, false) => 768 << 20,
+        (false, true) => 1024 << 20,
+    }
+}
+
 /// Match card::trim_short's entry margin for burst checks and unused textures.
 pub(super) fn headroom(room: u64, fg: bool) -> u64 {
     if tuned(room) {
-        if fg { 1024 << 20 } else { 768 << 20 }
+        margin(room, fg)
     } else if room <= SMALL {
         1536 << 20
     } else {
@@ -64,6 +121,11 @@ impl Pressure {
         (pressure, short)
     }
 
+    /// What it would be if nothing were scarce.
+    pub(super) fn at_ease(room: u64) -> Self {
+        if room <= SMALL { Self::Small } else { Self::Normal }
+    }
+
     pub(super) fn publish(self) {
         PRESSURE.store(self as u8, Relaxed);
     }
@@ -79,6 +141,7 @@ pub(super) fn pressure() -> Pressure {
 }
 
 pub(super) struct Trims {
+    pub tune_6gb: bool,
     pub tune_8gb: bool,
     pub cache: bool,
     pub burst: bool,
@@ -93,6 +156,7 @@ pub(super) fn trims() -> &'static Trims {
     TRIMS.get_or_init(|| {
         let on = |name| !std::env::var(name).is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"));
         Trims {
+            tune_6gb: on("LARP_PC_VRAM_6GB_OPT"),
             tune_8gb: on("LARP_PC_8GB_TUNE"),
             cache: on("LARP_PC_VRAM_CACHE"),
             burst: on("LARP_PC_VRAM_BURST"),
@@ -125,6 +189,17 @@ pub(crate) fn beside() -> bool {
 
 /// Of so many bytes that there are, those the game may have.
 pub(crate) fn of(bytes: u64) -> u64 {
+    let whole = raised(bytes, six());
+    if whole > bytes {
+        static SAID: Once = Once::new();
+        SAID.call_once(|| {
+            tracing::info!("PC renderer: a card of 6 GB: Windows gives {} MiB, the game goes by {} (LARP_PC_VRAM_6GB_OPT=0: by what Windows gives)", bytes >> 20, whole >> 20);
+        });
+    }
+    capped(whole)
+}
+
+fn capped(bytes: u64) -> u64 {
     match MOST.load(Relaxed) {
         0 => bytes,
         most => bytes.min(most),
@@ -185,6 +260,22 @@ fn fits_beside([budget, used]: [u64; 2], bytes: u64) -> bool {
 mod tests {
     use super::*;
 
+    /// Water's: whoever sets nothing has all of the card's memory looked after, so that it does not fill up over a long session. A newer Tequila that
+    /// turns one of these off by default is to be seen here.
+    #[test]
+    fn what_keeps_the_cards_memory_from_filling_up_is_on() {
+        let set = |name: &str| std::env::var_os(name).is_some();
+        if !["TUNE", "CACHE", "BURST", "HEAPS", "COMPACT", "SPACE", "TARGETS"].iter().any(|n| set(&format!("LARP_PC_VRAM_{n}"))) && !set("LARP_PC_8GB_TUNE") && !set("LARP_PC_VRAM_6GB_OPT") {
+            let t = super::trims();
+            assert!(t.tune_6gb && t.tune_8gb && t.cache && t.burst && t.heaps && t.compact && t.space && t.targets);
+        }
+        assert!(set("LARP_PC_VRAM_TRIM_OPT") || super::super::dlss_inputs::vram_trim());
+        // Near its limit the card is short of memory, and what is kept for later goes.
+        for room in [4u64, 6, 8, 12, 16].map(|gib| gib << 30) {
+            assert_eq!(super::Pressure::sample(room, room - (64 << 20), false, false), (super::Pressure::Tight, true), "{} GiB", room >> 30);
+        }
+    }
+
     #[test]
     fn mapped_tiles_leave_room_in_the_non_local_budget_too() {
         const HEAP: u64 = 4 << 20;
@@ -240,6 +331,43 @@ mod tests {
                 assert_eq!(sample(enter + 1), Small);
             }
         }
+    }
+
+    #[test]
+    fn only_a_calm_card_of_6_gb_counts_as_one_with_5632_mib() {
+        const MIB: u64 = 1 << 20;
+        // RTX 4050, RTX 3050 6 GB, GTX 1060; and none of 4, 8 and more.
+        assert!([5920, 5996, 6144].iter().all(|mib| SIX_CARDS.contains(&(mib * MIB))));
+        assert!([4096, 5120, 7899, 8188, 12_282, 16_048].iter().all(|mib| !SIX_CARDS.contains(&(mib * MIB))));
+        assert_eq!(raised(5152 * MIB, true), 5632 * MIB);
+        // What the card has, more from Windows, less because others want it, and no answer: as they are.
+        for mib in [5920, 5700, 5119, 3000, 0] {
+            assert_eq!(raised(mib * MIB, true), mib * MIB);
+        }
+        for mib in [5152, 7131, 7400, 11_147, 15_000] {
+            assert_eq!(raised(mib * MIB, false), mib * MIB);
+        }
+    }
+
+    #[test]
+    fn a_card_of_6_gb_is_short_from_5_gib_on_and_others_as_before() {
+        const MIB: u64 = 1 << 20;
+        let line = |given: u64, six, fg| (raised(given * MIB, six) - margin_of(fg, six)) / MIB;
+        assert_eq!([line(5152, false, false), line(5152, false, true)], [4384, 4128], "before");
+        assert_eq!([line(5152, true, false), line(5152, true, true)], [5120, 4864]);
+        // (The tests' card may be one of 6 GB, but none of these is its room.)
+        for room in [4096, 7131, 8192, 12_288, 24_576] {
+            assert_eq!([false, true].map(|fg| margin(room * MIB, fg)), [768 * MIB, 1024 * MIB]);
+        }
+    }
+
+    #[test]
+    fn what_windows_puts_away_ends_it_for_a_while() {
+        let until = AtomicU64::new(0);
+        let away = super::super::strayed::WORTH_A_WORD;
+        assert!(calm(0, 0, &until) && calm(away - 1, 1000, &until));
+        assert!(!calm(away, 2000, &until) && !calm(away, 5000, &until));
+        assert!(!calm(0, 5000 + SIX_AWAY_MS - 1, &until) && calm(0, 5000 + SIX_AWAY_MS, &until));
     }
 
     #[test]

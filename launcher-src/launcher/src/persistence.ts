@@ -184,6 +184,14 @@ function saveTitleSetting(key: string, nextValue: string, label?: string, deboun
     && (key === 'ray_reconstruction' && nextValue !== 'on' || key === 'upscaler' && !dlss)) {
     follow('raw_reflections', 'off')
   }
+  // So does Path Tracing, which is the Native mode's: there both stay with it.
+  const tracing = ['lite', 'full'].includes(settingValue('path_tracing'))
+  if (key === 'path_tracing' && tracing) {
+    if (!dlss) follow('upscaler', 'dlss')
+    if (settingValue('ray_reconstruction') !== 'on') follow('ray_reconstruction', 'on')
+  } else if (tracing && (key === 'ray_reconstruction' && nextValue !== 'on' || key === 'upscaler' && !dlss)) {
+    follow('path_tracing', 'off')
+  }
 
   const readable = label ?? settingCopy[key]?.label ?? state.definitions.get(key)?.label ?? key
   // A default write can mean Off, Borderless or Full depending on the control.

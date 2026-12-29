@@ -57,6 +57,8 @@ interface Selection {
   customUnlocker?: boolean
   neuralRendering?: boolean
   frameWarp?: string
+  /** The unlocker generates with Intel XeSS, on any card and without Streamline. */
+  xemfg?: boolean
 }
 
 export function runtimePlan(packages: Package[], gpu: Hardware | undefined, selected: Selection, agility = true) {
@@ -85,6 +87,10 @@ export function runtimePlan(packages: Package[], gpu: Hardware | undefined, sele
   if (hook === 'int8') wanted.add('streamline').add('dlss-int8')
   if (hook === 'unlocker' && selected.unlocker) {
     wanted.add('streamline')
+    if (!selected.customUnlocker) wanted.add('mfg')
+  }
+  if (selected.xemfg) {
+    wanted.add('xess')
     if (!selected.customUnlocker) wanted.add('mfg')
   }
   const recommended = packages.filter(pkg => wanted.has(pkg.id))

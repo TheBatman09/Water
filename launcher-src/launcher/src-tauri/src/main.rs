@@ -8,6 +8,7 @@ mod diagnostics;
 mod first_run;
 mod hardware;
 mod instance;
+mod modman;
 mod mods;
 mod pcsetup;
 mod platform;
@@ -18,6 +19,7 @@ mod runtimes;
 mod save_import;
 mod settings;
 mod shortcut;
+mod xemfg;
 // Kept for its checks and file handling. See platform::UPDATES.
 #[allow(dead_code)]
 mod updater;
@@ -1032,6 +1034,14 @@ fn main() {
             open_mods_folder,
             toggle_vise,
             toggle_vise_item,
+            modman::modman_list,
+            modman::modman_enable,
+            modman::modman_remove,
+            modman::modman_move,
+            modman::modman_off,
+            modman::modman_folder,
+            modman::modman_profile,
+            modman::modman_library,
             open_link,
             pc_checks,
             pc_fix,

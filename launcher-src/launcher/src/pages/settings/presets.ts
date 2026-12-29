@@ -28,13 +28,16 @@ function renderDlssRuntimeCallouts(): string {
   const dlssAvailable = !getFieldDimState('ray_reconstruction').disabled
   const fg = settingValue('frame_generation')
   const fgActive = fg !== 'default' && fg !== 'off'
-  const wantsXess = settingValue('upscaler') === 'xess' || (fgActive && settingValue('frame_generator') === 'xess')
+  const xemfg = state.config.launch.xemfgStandalone && !getFieldDimState('xemfgStandalone').disabled
+  const wantsXess = xemfg || settingValue('upscaler') === 'xess' || (fgActive && settingValue('frame_generator') === 'xess')
   const features = [
     { enabled: isNvidiaGpu() && ['default', 'dlss'].includes(settingValue('upscaler')), id: 'dlss', label: 'DLSS' },
-    { enabled: isNvidiaGpu() && !state.config.linux && settingValue('neural_rendering') === 'on',
+    { enabled: isNvidiaGpu() && !state.config.linux && settingValue('neural_rendering').endsWith('on'),
       id: state.hardware?.arch === 'blackwell' ? 'dlss-nr' : 'dlss-nr-compat', label: t('Neural Rendering') },
     { enabled: isNvidiaGpu() && settingValue('frame_warp') === 'on', id: 'dlss-latewarp', label: t('Reflex 2 Frame Warp') },
     { enabled: wantsXess, id: 'xess', label: 'Intel XeSS 3.0.2' },
+    // An older unlocker knows nothing of XeSS.
+    { enabled: xemfg && !state.config.launch.mfgUnlocker, id: 'mfg', label: 'MFG-Unlocker 1.8.2', verified: true },
     { enabled: dlssAvailable && settingValue('ray_reconstruction') === 'on', id: 'dlss-rr', label: t('DLSS Ray Reconstruction') },
     // The frame generator row already offers a single install for its entire stack.
     { enabled: dlssAvailable && state.config.launch.dlssInt8 !== 'off' && selectedFrameGenProvider() !== 'int8',
@@ -43,7 +46,7 @@ function renderDlssRuntimeCallouts(): string {
   const unavailable = !state.config.paths.larpExe
   const disabled = unavailable || state.runtimeBusy || !!state.runtimeAuto?.active || isBusyProcess() || state.updateInstalling
   return features
-    .filter(({ enabled, id }) => enabled && state.packages.some(pkg => pkg.id === id && pkg.status === 'Missing'))
+    .filter(({ enabled, id, verified }) => enabled && state.packages.some(pkg => pkg.id === id && (pkg.status === 'Missing' || (verified && pkg.status !== 'Verified'))))
     .map(({ id, label }) => {
       const status = runtimeInstallStatus(id, label)
       if (status === '') return ''

@@ -44,7 +44,7 @@ struct Now {
     begins: bool,
     /// The player wants to play now, and what the game cannot do without is still to be done.
     hastens: bool,
-    /// Water's: they are only loaded from disk, as at every start.
+    /// They are only loaded from disk, as at every start.
     loads: bool,
 }
 
@@ -574,7 +574,7 @@ mod tests {
         let text = page(&Now { begins: true, ..is }, Spot::None).text().join("|");
         assert!(text.contains("is starting") && !text.contains("Play now") && !text.contains('%'), "{text}");
         assert!(page(&Now::default(), Spot::None).text().contains(&"0 %"));
-        // (Water's: what is only loaded says so, and that it comes at every start.)
+        // (What is only loaded says so, and that it comes at every start.)
         let text = page(&Now { loads: true, ..is }, Spot::None).text().join("|");
         assert!(text.contains("Loading shaders") && text.contains("every start") && !text.contains("first start"), "{text}");
         // Pressed, and something the game cannot do without is missing: how far that is, and no button.

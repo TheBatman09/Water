@@ -4,6 +4,10 @@ import { saveConfig } from '../persistence'
 import { el, isBusyProcess } from '../render'
 import { state } from '../state'
 import { type Page, views } from '../views'
+import { esc } from '../ui'
+import { formatBytes } from '../render'
+import { icons } from '../controls'
+import { createModManager } from './mod-manager'
 import { invoke } from '@tauri-apps/api/core'
 import { open } from '@tauri-apps/plugin-dialog'
 
@@ -11,7 +15,35 @@ function modsLocked(): boolean {
   return state.modsBusy || isBusyProcess() || state.stopping || state.runtimeBusy || state.updateInstalling
 }
 
+const arrow = (path: string): string => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`
+
+const manager = createModManager({
+  config: () => state.config,
+  active: () => isBusyProcess() || state.stopping || state.runtimeBusy || state.updateInstalling,
+  visible: () => state.tab === 'Mods',
+  redraw: () => { if (state.tab === 'Mods') views.renderPane() },
+  notice: (text, error) => setNotice(text, error),
+  esc,
+  formatBytes,
+  icons: { ...icons, chevronUp: arrow('m4.5 9.8 3.5-3.6 3.5 3.6'), chevron: arrow('m4.5 6.2 3.5 3.6 3.5-3.6') },
+})
+
+/** Its buttons and switches carry data attributes of their own. What it changes shows in the switches below it. */
+document.addEventListener('click', event => {
+  const button = (event.target as Element | null)?.closest?.<HTMLElement>('.v-library :is([data-work], [data-mod-move], [data-mod-remove])')
+  if (button) void manager.click(button).then(() => listMods()).catch(error => setNotice(error, true))
+})
+document.addEventListener('change', event => {
+  if (event.target instanceof HTMLInputElement && event.target.closest('.v-library')) manager.change(event.target)
+})
+
+/** The page was opened, or a run ended. */
 async function refreshMods(): Promise<void> {
+  manager.opened()
+  await listMods()
+}
+
+async function listMods(): Promise<void> {
   const id = ++state.modsRequest
   const root = state.config.paths.larpExe
   const extra = state.config.paths.modsDir
@@ -38,7 +70,8 @@ async function changeMods(action: () => Promise<unknown>): Promise<void> {
   } finally {
     state.modsBusy = false
     state.runtimeAuto?.settled()
-    await refreshMods()
+    void manager.refresh()
+    await listMods()
     if (state.tab === 'Mods' && focusId && document.activeElement === document.body) el(focusId)?.focus({ preventScroll: true })
   }
 }
@@ -74,7 +107,7 @@ async function chooseModFolder(clear: boolean): Promise<void> {
 }
 
 function renderModsPage(): string {
-  return renderMods(state.mods, state.config.paths.modsDir, state.config.launch.disableNativeMods, modsLocked())
+  return manager.render() + renderMods(state.mods, state.config.paths.modsDir, state.config.launch.disableNativeMods, modsLocked(), true)
 }
 
 function wireModKeys(): void {
@@ -101,6 +134,17 @@ async function runModAction(name: string, triggerBtn?: HTMLButtonElement): Promi
   switch (name) {
     case 'mods-refresh':
       await refreshMods()
+      break
+    case 'mods-add':
+    case 'mods-add-folder':
+    case 'mods-replace':
+    case 'mods-replace-cancel':
+    case 'mods-notes-dismiss':
+    case 'mods-folder':
+    case 'mods-all-off':
+    case 'mods-all-on':
+      await manager.action(name)
+      await listMods()
       break
     case 'mods-open':
       await invoke('open_mods_folder', { config: state.config, kind: triggerBtn?.dataset.folder })

@@ -6,6 +6,7 @@ import { t } from '../../i18n'
 import { applyThemeToDocument, buildThemeForPreset, detectActivePreset, hasCustomTokenOverrides } from '../../palette'
 import { flushSettingWrites, saveConfig } from '../../persistence'
 import { isFieldModified, tx } from '../../render'
+import { readUiMotion, writeUiMotion } from '../../motion'
 import { applyUiScale, readUiScale, writeUiScale } from '../../scale'
 import { state } from '../../state'
 import { views } from '../../views'
@@ -28,6 +29,8 @@ export function changedSettings(sections: Section[]): Set<string> {
         if (state.config.language !== 'auto') changed.add(key)
       } else if (key === 'uiScale') {
         if (readUiScale() !== 'auto') changed.add(key)
+      } else if (key === 'uiMotion') {
+        if (readUiMotion() !== 'auto') changed.add(key)
       } else if (key === 'rememberWindowState') {
         if (state.config.rememberWindowState === false) changed.add(key)
       } else if (key === 'bindings' || key === 'shaderReplace') {
@@ -144,6 +147,9 @@ export async function resetSetting(key: string, hooks: ResetHooks): Promise<void
   } else if (key === 'uiScale') {
     writeUiScale('auto')
     await applyUiScale()
+    flashSaved(t('Saved'))
+  } else if (key === 'uiMotion') {
+    writeUiMotion('auto')
     flashSaved(t('Saved'))
   } else if (key === 'theme') {
     state.config.theme = buildThemeForPreset('abyss')

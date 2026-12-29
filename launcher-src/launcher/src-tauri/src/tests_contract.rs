@@ -86,9 +86,9 @@ fn empty_config_has_the_windows_wire_defaults() {
         },
         "launch": {
             "console": "series-s", "resolution": "default", "skipIntro": true,
-            "streamBudget": null, "cardBudget": null, "keptMipsMb": null, "lowVram": false, "native": false,
+            "streamBudget": null, "cardBudget": null, "keptMipsMb": null, "lowVram": false, "native": false, "xboxTriggers": true,
             "ultimateEdition": true, "viceCityPack": true,
-            "dlssPreset": "default", "dlssInt8": "off", "rt": "hardware", "mipBias": null,
+            "dlssPreset": "default", "dlssInt8":"off","dlssInt8FgEngine":"dlss","xemfgStandalone":false,"rdna2ShadowFix":true, "rt": "hardware", "mipBias": null,
             "subrenderWorkers": 0, "lazyPipelines": false, "prepareMode": "full",
             "perfOverlay": false, "hidePipelineBanner": false, "autoMinimize": true, "autoRuntimes": true,
             "gameLanguage": "auto", "ultrawide": false, "disableNativeMods": false,

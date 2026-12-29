@@ -10,7 +10,55 @@ use serde::Serialize;
 #[allow(dead_code)]
 #[path = "../../../crates/larp-game/src/settings.rs"]
 mod title;
-pub use title::{Page, SETTINGS};
+pub use title::Page;
+
+/// The classic mode's settings, and those that only the Native mode reads from the same `settings.ini`
+/// (`native/native/crates/larp-game/src/settings.rs`). Classic passes over the lines it does not know.
+pub static SETTINGS: std::sync::LazyLock<Vec<title::Setting>> = std::sync::LazyLock::new(|| {
+    use title::{Choice, Setting, Target, When};
+    const PATH_TRACING: Setting = Setting {
+        key: "path_tracing",
+        page: Page::Picture,
+        label: "Path Tracing",
+        about: "Lite adds contact shadows and reflection guides. Full adds sun shadows and diffuse bounce. Requires Native, DLSS Ray Reconstruction and DXR 1.1.",
+        // (Only for its default, which is off: nothing here touches the title.)
+        target: Target::RawReflections,
+        choices: &[Choice { text: "off", value: 0.0 }, Choice { text: "lite", value: 1.0 }, Choice { text: "full", value: 2.0 }],
+        when: When::Reset,
+        env: None,
+    };
+    const fn c(text: &'static str, value: f64) -> Choice {
+        Choice { text, value }
+    }
+    // (As Native has them; the target only says what counts when nothing is chosen.)
+    const LEVELS: &[Choice] = &[
+        c("auto", -1.0), c("0%", 0.0), c("5%", 0.05), c("10%", 0.1), c("15%", 0.15), c("20%", 0.2), c("25%", 0.25), c("30%", 0.3),
+        c("35%", 0.35), c("40%", 0.4), c("45%", 0.45), c("50%", 0.5), c("55%", 0.55), c("60%", 0.6), c("65%", 0.65), c("70%", 0.7),
+        c("75%", 0.75), c("80%", 0.8), c("85%", 0.85), c("90%", 0.9), c("95%", 0.95), c("100%", 1.0),
+    ];
+    const NUMBERS: &[Choice] = &[
+        c("0", 0.0), c("1", 1.0), c("2", 2.0), c("3", 3.0), c("4", 4.0), c("5", 5.0), c("6", 6.0), c("7", 7.0), c("8", 8.0), c("9", 9.0), c("10", 10.0),
+    ];
+    const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
+    let neural = |key, label, choices| Setting { key, page: Page::Picture, label, about: "", target: Target::NeuralRenderingScale, choices, when: When::Now, env: None };
+    let details = [
+        neural("nr_passes", "Neural Rendering passes", &NUMBERS[1..]),
+        neural("nr_style", "Neural Rendering style", &NUMBERS[..4]),
+        neural("nr_intensity", "Neural Rendering strength", &LEVELS[1..]),
+        neural("nr_structure", "Neural Rendering detail", &LEVELS[1..]),
+        neural("nr_tone", "Neural Rendering local tone", &LEVELS[1..]),
+        neural("nr_skin", "Neural Rendering skin detail", LEVELS),
+        neural("nr_color_tone", "Neural Rendering color", &LEVELS[1..]),
+        neural("nr_mask", "Neural Rendering auto mask", SWITCH),
+        neural("nr_preset", "Neural Rendering preset", &NUMBERS[..4]),
+    ];
+    let mut all = title::SETTINGS.to_vec();
+    let at = all.iter().position(|s| s.key == "neural_rendering_scale").map_or(all.len(), |i| i + 1);
+    all.splice(at..at, details);
+    let at = all.iter().position(|s| s.key == "raw_reflections").map_or(all.len(), |i| i + 1);
+    all.insert(at, PATH_TRACING);
+    all
+});
 
 pub type Values = BTreeMap<String, String>;
 pub const DEFAULT: &str = "default";
@@ -31,6 +79,19 @@ fn launcher_settings() -> impl Iterator<Item = &'static title::Setting> {
     SETTINGS.iter().filter(|def| !def.ini_only())
 }
 
+/// What Native does with one of DLSS 5's own options when nothing is chosen.
+fn neural_default(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "nr_passes" => "1",
+        "nr_style" | "nr_preset" => "0",
+        "nr_intensity" | "nr_structure" | "nr_color_tone" => "100%",
+        "nr_tone" => "0%",
+        "nr_skin" => "auto",
+        "nr_mask" => "on",
+        _ => return None,
+    })
+}
+
 pub fn definitions() -> Vec<Definition> {
     launcher_settings()
         .map(|def| Definition {
@@ -38,7 +99,7 @@ pub fn definitions() -> Vec<Definition> {
             label: def.label,
             description: def.about,
             choices: def.choices.iter().map(|choice| choice.text).collect(),
-            default_detail: def.target.layer_default(),
+            default_detail: neural_default(def.key).or(def.target.layer_default()),
             advanced: def.page == Page::Untested,
             launch_only: def.at_launch(),
         })
@@ -520,6 +581,22 @@ mod tests {
         for invalid in ["69", "121", "90.5", "NaN"] {
             assert!(rewrite(text, &change(invalid)).is_err());
         }
+    }
+
+    #[test]
+    fn what_native_tells_dlss_5_is_as_native_has_it() {
+        let native = include_str!("../../../native/native/crates/larp-game/src/settings.rs");
+        let ours: Vec<_> = definitions().into_iter().filter(|d| d.key.starts_with("nr_")).collect();
+        assert_eq!(ours.len(), 9);
+        for def in &ours {
+            assert!(native.contains(&format!("key: \"{}\"", def.key)), "{}", def.key);
+            let usual = def.default_detail.unwrap();
+            assert!(def.choices.contains(&usual), "{}: {usual}", def.key);
+            for choice in &def.choices {
+                assert_eq!(parse(&format!("{} = {choice}\n", def.key)).get(def.key).map(String::as_str), Some(*choice));
+            }
+        }
+        assert!(parse("nr_tone = 35%\nnr_skin = auto\n").contains_key("nr_tone"));
     }
 
     #[test]

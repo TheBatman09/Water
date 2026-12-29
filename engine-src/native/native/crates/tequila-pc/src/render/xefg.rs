@@ -289,6 +289,48 @@ impl Took {
     }
 }
 
+/// How evenly it went, for the log: once for so many frames. (Nobody else sees when its pictures are shown; the title's own steps and what it was told
+/// of them say whether it can go evenly at all.)
+#[derive(Default)]
+struct Rhythm {
+    last: Option<Instant>,
+    steps: Vec<f32>,
+    generated: u32,
+    alone: u32,
+    waits: f32,
+    longest: f32,
+}
+
+impl Rhythm {
+    const FRAMES: usize = 300;
+
+    fn waited(&mut self, wait: Duration) {
+        let ms = wait.as_secs_f32() * 1000.0;
+        self.waits += ms;
+        self.longest = self.longest.max(ms);
+    }
+
+    /// A frame's present begins, with so many pictures before it. A line, now and then.
+    fn one(&mut self, now: Instant, generated: u32, told: f32) -> Option<String> {
+        if let Some(last) = self.last.replace(now) {
+            self.steps.push(now.saturating_duration_since(last).as_secs_f32() * 1000.0);
+        }
+        self.generated += generated;
+        self.alone += u32::from(generated == 0);
+        if self.steps.len() < Self::FRAMES {
+            return None;
+        }
+        let of = std::mem::replace(self, Self { last: self.last, ..Self::default() });
+        let mut steps = of.steps;
+        steps.sort_unstable_by(f32::total_cmp);
+        let at = |part: usize| steps[(steps.len() - 1) * part / 100];
+        Some(format!(
+            "{} frames, {} pictures generated, {} frames shown alone; a frame every {:.1} ms (5 of 100 below {:.1}, 5 above {:.1}, the longest {:.1}), it was told {told:.1}; the latency library waited {:.2} ms each, {:.1} at the most",
+            steps.len(), of.generated, of.alone, at(50), at(5), at(95), at(100), of.waits / steps.len() as f32, of.longest,
+        ))
+    }
+}
+
 /// So many failures in a row, and it is over for this run.
 const ENOUGH: u32 = 30;
 
@@ -303,12 +345,23 @@ pub(super) struct Proxy {
     said: bool,
     failures: u32,
     took: Took,
+    rhythm: Rhythm,
     /// So many were generated.
     made: u64,
 }
 
 // SAFETY: used by one thread at a time, whoever has the screen.
 unsafe impl Send for Proxy {}
+
+/// Interprets the status call after `Present`. A negative status return code or a negative
+/// `frame_gen_result` while enabled is a failure; otherwise returns the number of generated frames.
+fn present_outcome(on: bool, code: i32, said: &Presented) -> Result<u32, String> {
+    went(code, "it does not say what came of the present")?;
+    if on && said.result < 0 {
+        return Err(format!("it generates nothing ({})", said.result));
+    }
+    Ok(said.pictures.saturating_sub(1))
+}
 
 impl Proxy {
     /// Its swap chain for a window that has none, and this.
@@ -355,7 +408,7 @@ impl Proxy {
             }
             let chain = IDXGISwapChain4::from_raw(chain).cast::<IDXGISwapChain3>().map_err(crate::d3d::err("its buffers for the window"))?;
             tracing::info!("XeSS frame generation: {} presents, {many} between two frames ({most} at the most on this card)", api.version);
-            Ok((chain, Proxy { contexts, many, frame: 0, slept: None, on: false, said: false, failures: 0, took: Took::default(), made: 0 }))
+            Ok((chain, Proxy { contexts, many, frame: 0, slept: None, on: false, said: false, failures: 0, took: Took::default(), rhythm: Rhythm::default(), made: 0 }))
         }
     }
 
@@ -376,8 +429,10 @@ impl Proxy {
     /// engine sends from there on is late rather than old.
     fn sleep(&mut self) {
         if self.slept.replace(self.frame) != Some(self.frame) {
+            let began = Instant::now();
             // SAFETY: a live context.
             unsafe { (self.contexts.api.xell_sleep)(self.contexts.xell, self.frame) };
+            self.rhythm.waited(began.elapsed());
             self.mark(TICK_BEGINS);
         }
     }
@@ -397,9 +452,18 @@ impl Proxy {
         [TICK_ENDS, LISTS_BEGIN].into_iter().for_each(|what| self.mark(what));
         let Some(of) = of else { return self.enable(false) };
         let many = many.clamp(1, MOST.load(Relaxed));
-        // SAFETY: a live context.
-        if many != self.many && unsafe { (self.contexts.api.many)(self.contexts.fg, many) } >= 0 {
-            self.many = many;
+        if many != self.many {
+            // Pause before changing the interpolated count so the next tagged frame resets history cleanly.
+            self.enable(false);
+            // SAFETY: a live context.
+            if unsafe { (self.contexts.api.many)(self.contexts.fg, many) } >= 0 {
+                self.many = many;
+            } else {
+                tracing::warn!("XeSS frame generation: it refuses {many} between two frames; keeping {}", self.many);
+                if many > self.many {
+                    MOST.store(self.many, Relaxed);
+                }
+            }
         }
         // SAFETY: the caller's.
         match unsafe { self.tag(list, shown, size, &of) } {
@@ -447,25 +511,35 @@ impl Proxy {
         // SAFETY: a live context.
         unsafe { (self.contexts.api.number)(self.contexts.fg, self.frame) };
         self.mark(PRESENT_BEGINS);
+        let (began, told) = (Instant::now(), self.took.ms);
         let done = present();
         self.mark(PRESENT_ENDS);
         let mut said = Presented::default();
         // SAFETY: a live context, and room for the answer.
-        unsafe { (self.contexts.api.presented)(self.contexts.fg, &mut said) };
+        let code = unsafe { (self.contexts.api.presented)(self.contexts.fg, &mut said) };
         self.frame = self.frame.wrapping_add(1);
         self.took.one(Instant::now());
-        if self.on && said.result < 0 {
-            self.trips(&format!("it generates nothing ({})", said.result));
-        } else if said.pictures > 1 {
-            self.failures = 0;
-            if !std::mem::replace(&mut self.said, true) {
-                tracing::info!("XeSS frame generation: it generates, {} pictures at a present", said.pictures);
+        let generated = match present_outcome(self.on, code, &said) {
+            Err(why) => {
+                self.trips(&why);
+                0
             }
-        }
+            Ok(generated) => {
+                if said.pictures > 1 {
+                    self.failures = 0;
+                    if !std::mem::replace(&mut self.said, true) {
+                        tracing::info!("XeSS frame generation: it generates, {} pictures at a present", said.pictures);
+                    }
+                }
+                generated
+            }
+        };
         // (The next frame's.)
         self.sleep();
-        let generated = said.pictures.saturating_sub(1);
         self.made += u64::from(generated);
+        if let Some(line) = self.rhythm.one(began, generated, told) {
+            tracing::info!("XeSS frame generation: {line}");
+        }
         (done, generated)
     }
 }
@@ -500,6 +574,32 @@ mod tests {
     #[test]
     fn a_warning_is_no_failure() {
         assert!(went(2, "").is_ok() && went(0, "").is_ok() && went(-19, "x") == Err("x (-19)".into()));
+    }
+
+    #[test]
+    fn the_log_hears_how_evenly_it_went() {
+        let (mut rhythm, mut now) = (Rhythm::default(), Instant::now());
+        let mut lines = Vec::new();
+        for n in 0..=2 * Rhythm::FRAMES {
+            now += Duration::from_millis(if n % 10 == 0 { 40 } else { 20 });
+            rhythm.waited(Duration::from_millis(1));
+            lines.extend(rhythm.one(now, u32::from(n % 100 != 0), 22.0));
+        }
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[1].starts_with("300 frames, 297 pictures generated, 3 frames shown alone; a frame every 20.0 ms (5 of 100 below 20.0, 5 above 40.0"), "{}", lines[1]);
+        assert!(lines[1].contains("told 22.0; the latency library waited 1.00 ms each, 1.0 at the most"), "{}", lines[1]);
+    }
+
+    #[test]
+    fn a_failed_status_query_trips_and_never_counts_stale_pictures() {
+        let ok = Presented { pictures: 2, result: 0, on: 1 };
+        let bad = Presented { pictures: 2, result: -19, on: 1 };
+        assert_eq!(present_outcome(true, 0, &ok), Ok(1));
+        assert_eq!(present_outcome(true, 2, &ok), Ok(1));
+        assert!(present_outcome(true, -5, &ok).is_err());
+        assert!(present_outcome(true, 0, &bad).is_err());
+        assert_eq!(present_outcome(false, 0, &bad), Ok(1));
+        assert_eq!(present_outcome(false, 0, &Presented::default()), Ok(0));
     }
 
     #[test]

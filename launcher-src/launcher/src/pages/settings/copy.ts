@@ -48,6 +48,18 @@ export const settingCopy: Record<string, SettingCopy> = {
     impact: { GPU: 2, VRAM: 1 },
     tag: 'Beta',
   },
+  path_tracing: {
+    label: 'Path Tracing',
+    description: 'Realistic light and shadows by tracing rays. Lite adds contact shadows and cleaner reflections. Full also traces sunlight and the light that surfaces reflect. Very heavy on the graphics card and its memory. Works in Native mode only and turns on DLSS and Ray Reconstruction.',
+    impact: { GPU: 3, VRAM: 2 },
+    tag: 'Beta',
+  },
+  xemfgStandalone: {
+    label: 'XeMFG (XeSS Multi Frame Generation)',
+    description: 'Experimental, off by default. MFG-Unlocker makes the extra frames with Intel XeSS instead of DLSS: 2× to 6× or Dynamic, chosen in its own menu (Backspace) while you play. Needs the Intel XeSS and MFG-Unlocker runtimes. RTX: keep Frame Generation on with DLSS. AMD and Intel: use FSR or XeSS upscaling and leave Frame Generation off. While this is off, your DLSS Frame Generation stays as it is.',
+    impact: { GPU: 1, VRAM: 2, Latency: 2 },
+    tag: 'Beta',
+  },
   frame_generation: {
     label: 'Frame generation',
     description:
@@ -135,13 +147,50 @@ export const settingCopy: Record<string, SettingCopy> = {
   heat_haze: { label: 'Heat haze', description: 'Shimmer above hot roads and engines.', impact: { GPU: 1 } },
   neural_rendering: {
     label: 'Neural Rendering',
-    description: 'AI-enhanced lighting for RTX GPUs. Uses a lot of performance and VRAM.',
+    description: 'AI-enhanced lighting for RTX GPUs. Uses a lot of performance and VRAM. Force on never pauses it when video memory is full, which can stutter.',
     impact: { GPU: 3, VRAM: 3 },
     tag: 'DLSS 5',
   },
   neural_rendering_scale: {
     label: 'Neural Rendering resolution',
     description: 'Lower values raise the frame rate, with softer lighting detail.',
+  },
+  nr_passes: {
+    label: 'Neural Rendering passes',
+    description: 'Runs the model on its own result again. Each pass costs a lot of FPS and VRAM.',
+    impact: { GPU: 3, VRAM: 2 },
+  },
+  nr_style: {
+    label: 'Neural Rendering style',
+    description: 'The look the model gives the picture. The styles have no names: compare them standing still.',
+  },
+  nr_intensity: {
+    label: 'Neural Rendering strength',
+    description: 'How much of the effect you see. 0% leaves the picture as it was, but still costs FPS.',
+  },
+  nr_structure: {
+    label: 'Neural Rendering detail',
+    description: 'How much fine detail is added to textures, edges and hair. Lower is softer.',
+  },
+  nr_tone: {
+    label: 'Neural Rendering local tone',
+    description: 'How much bright and dark areas are balanced. 0% keeps the game’s own lighting.',
+  },
+  nr_skin: {
+    label: 'Neural Rendering skin detail',
+    description: 'The same as detail, but only for skin. Auto lets the model choose.',
+  },
+  nr_color_tone: {
+    label: 'Neural Rendering color',
+    description: 'How much of the model’s colors you see. 0% changes only light and detail.',
+  },
+  nr_mask: {
+    label: 'Neural Rendering auto mask',
+    description: 'The model finds out where its effect belongs. Turn it off if you see patches or flickering edges.',
+  },
+  nr_preset: {
+    label: 'Neural Rendering preset',
+    description: 'Which of NVIDIA’s models does the work. In the F1 menu they are 0 to 3.',
   },
   display_mode: { label: 'Display mode', description: 'Alt+Enter switches between them in game.' },
   resolution: { label: 'Resolution', impact: { GPU: 3, VRAM: 2 } },
@@ -271,6 +320,10 @@ export const settingCopy: Record<string, SettingCopy> = {
   viceCityPack: { label: 'Vice City Pack', description: 'Turn on if you own it.' },
   language: { label: 'Language' },
   uiScale: { label: 'Interface size' },
+  uiMotion: {
+    label: 'Animations',
+    description: 'Moving water behind the launcher and other motion. Auto follows Windows. It always pauses while you play.',
+  },
   theme: { label: 'Theme' },
   autoMinimize: { label: 'While playing', description: 'The launcher comes back when you quit the game.' },
   rememberWindowState: { label: 'Remember window size' },
@@ -297,6 +350,10 @@ export const settingCopy: Record<string, SettingCopy> = {
     description:
       'Runs DLSS faster on RTX 20 and 30 series, and enables DLSS Frame Generation there without the unlocker. Performance gains more speed, with a small loss in image quality.',
     impact: { GPU: 2 },
+  },
+  dlssInt8FgEngine: {
+    label: 'DLSS INT8 Frame Generation Engine',
+    description: 'Which model makes the extra frames when DLSS INT8 does Frame Generation. DLSS, the default, works as before. XeSS runs Intel\'s model on the Tensor Cores instead, at 2× to 4×. It needs NVIDIA driver 580 or newer, and Frame Generation on with DLSS as its generator.',
   },
   upscaler_sharpener: {
     label: 'Sharpening filter',
@@ -339,6 +396,14 @@ export const settingCopy: Record<string, SettingCopy> = {
     description: 'Caps texture streaming memory in MB (minimum 256, e.g. 4096 for 4 GB). Leave blank for best quality.',
   },
   keptMipsMb: { label: 'Texture cache', description: 'Extra VRAM reserved for textures.' },
+  rdna2ShadowFix: {
+    label: 'AMD shadow fix (RX 6000)',
+    description: 'Corrects shadows in Native mode on Radeon RX 6000 cards with ray tracing: tilted ones by day and too dark ones at night. Turn it off only to compare.',
+  },
+  xboxTriggers: {
+    label: 'Xbox impulse triggers',
+    description: 'Sends vehicle acceleration and braking feedback to the trigger motors of Xbox One and Series controllers. Turn it off to stop the trigger vibration and keep the standard controller vibration. Native mode only.',
+  },
   native: {
     label: 'Native mode (experimental)',
     description: 'Runs the game as a Windows program made on this PC from your own files. The first start can take up to an hour and needs about 8 GB of free space. If it cannot start, the classic mode does. Both use the same saves.',

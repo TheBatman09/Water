@@ -85,7 +85,7 @@ function dismissSplashNow(): void {
   splashDismissed = true
   const splash = el('boot-splash')
   if (!splash) return
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+  if (document.documentElement?.dataset.motion === 'off') {
     splash.remove()
     return
   }
@@ -97,7 +97,7 @@ function dismissSplashNow(): void {
 
 function scheduleSplashDismiss(): void {
   if (!splashDismissRequested || splashDismissed) return
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+  if (document.documentElement?.dataset.motion === 'off') {
     dismissSplashNow()
     return
   }
@@ -110,7 +110,7 @@ function scheduleSplashDismiss(): void {
 function startBootSplash(): void {
   const splash = el('boot-splash')
   if (!splash || splashDismissed || splashStartedAt !== null) return
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+  if (document.documentElement?.dataset.motion === 'off') {
     splashStartedAt = performance.now()
     scheduleSplashDismiss()
     return
@@ -632,6 +632,14 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
   if (name.startsWith('profile-')) return runProfileAction(name)
   switch (name) {
     case 'mods-refresh':
+    case 'mods-add':
+    case 'mods-add-folder':
+    case 'mods-replace':
+    case 'mods-replace-cancel':
+    case 'mods-notes-dismiss':
+    case 'mods-folder':
+    case 'mods-all-off':
+    case 'mods-all-on':
     case 'mods-open':
     case 'mods-clear':
     case 'mods-browse':

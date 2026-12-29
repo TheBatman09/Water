@@ -158,6 +158,10 @@ struct State {
 // Ememas07/tequila (GPL-3.0-or-later). LARP_IN_PLAY_WORKERS still overrides this cap.
 const AHEAD_BESIDE: usize = 2;
 
+fn worker_priority(ahead: bool) -> windows::Win32::System::Threading::THREAD_PRIORITY {
+    if ahead { THREAD_PRIORITY_BELOW_NORMAL } else { THREAD_PRIORITY_ABOVE_NORMAL }
+}
+
 /// How many threads the player wants to make pipelines, on a processor of so many (`LARP_PIPELINE_WORKERS`, or by its older names: low, medium, high,
 /// max or a number to 32). From Tequila's `crates/larp-gpu/src/pipeline/make.rs` (GPL-3.0-or-later).
 pub(super) fn threads_asked(processors: usize) -> Option<usize> {
@@ -177,7 +181,11 @@ fn threads_by(value: &str, processors: usize) -> Option<usize> {
 
 /// How many of those threads make things ahead, while somebody plays and else. One is always left for what a draw waits for.
 /// `LARP_IN_PLAY_WORKERS` or `LARP_IN_WORLD_PIPELINE_WORKERS`: so many while somebody plays.
-fn most_ahead(threads: usize, asked: Option<usize>) -> [usize; 2] {
+fn most_ahead(threads: usize, asked: Option<usize>, pace: bool) -> [usize; 2] {
+    if pace && threads != 0 {
+        let available = threads.saturating_sub(1).max(1);
+        return [asked.unwrap_or(1).min(available), available];
+    }
     match threads {
         0..=2 => [asked.unwrap_or(usize::MAX), usize::MAX],
         _ => [asked.unwrap_or((threads - 2).min(AHEAD_BESIDE)).min(threads - 1), threads - 1],
@@ -287,11 +295,15 @@ pub(super) fn memory_here() -> u64 {
 pub(crate) fn kept_here() -> usize {
     kept_with(memory_here())
 }
-/// Water's: `most` may stay by Tequila's measure; from 12 GB on three times [`KEPT`], so that all programs of compute (`start.rs`) and all that is often drawn
-/// with have room: 7,700. One that nobody has drawn with yet takes about 0.1 MB (`preload.rs`). How many of them come depends on what is free then
-/// ([`super::programs::Programs::ahead`]), and with little left they go again ([`Pipelines::turn`]).
+/// Minimum total physical RAM for expanding startup pipeline preload beyond `KEPT`.
+pub(super) const PRELOAD_MIN_RAM: u64 = 12 << 30;
+
+/// `most` may stay by [`kept_with`]; from [`PRELOAD_MIN_RAM`] on three times [`KEPT`] so that compute programs and frequent
+/// draws fit: 7,700. (Water's: Tequila has 6,144 below 20 GiB. With 16 GB all of them came in 30 s and 4.7 GB stayed free.) One that nobody has drawn with
+/// yet takes about 0.1 MB (`preload.rs`). How many come depends on what is free then ([`super::programs::Programs::ahead`]),
+/// and with little left they go again ([`Pipelines::turn`]).
 pub(super) fn roomier(most: usize, memory: u64) -> usize {
-    if most >= KEPT && memory >> 30 >= 12 { most.max(3 * KEPT) } else { most }
+    if most < KEPT || memory < PRELOAD_MIN_RAM { most } else { most.max(3 * KEPT) }
 }
 
 /// Bytes of the PC's memory that are free now. (0: Windows does not say.)
@@ -304,11 +316,76 @@ pub(super) fn memory_free() -> u64 {
     }
 }
 
+/// [`memory_free`], or what a test says.
+fn memory_left() -> u64 {
+    #[cfg(test)]
+    if let Some(free) = tests::FREE.get() {
+        return free;
+    }
+    memory_free()
+}
+
 /// With less than this free no more are made ahead than [`KEPT`] has room for; and with less than half of it, those nobody ever wanted go down to that.
 pub(super) const ROOMY: u64 = 2 << 30;
 
 /// So many turns a state stays at least after a draw wanted it.
 pub(crate) const STAYS: u32 = 60;
+
+/// Water's. What was made ahead goes only when memory stays short. The driver has its own files with programs in memory as well, gigabytes of them, and
+/// after a start those are not looked at for a while: they go back first ([`crate::system::trim::the_drivers`]). On 16 GB (12-28, Ryzen 5 7535HS, RTX
+/// 4050) less than 1 GiB was free in the menu, 3,584 states went, half a minute later the driver's files gave 1.4 GiB, and in the seven minutes after
+/// draws waited 1.6 s for 177 of what had gone: all but one of the 3,373 this PC ever drew with had been there. `LARP_PC_PSO_KEEP_AHEAD=0`: as before.
+#[derive(Default)]
+struct Thrift {
+    /// So many turns in a row memory was short.
+    short: u32,
+    /// The turn the driver's files went back last.
+    gave: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    /// All that may stay does.
+    Stay,
+    /// The driver's files go back, and nothing else for now.
+    Give,
+    /// Those nobody wanted yet go, down to [`KEPT`].
+    Throw,
+}
+
+impl Thrift {
+    /// So many turns memory has to be short for.
+    const PATIENT: u32 = 10;
+    /// With less than this free nobody waits any longer.
+    const SCANT: u64 = ROOMY / 4;
+    /// The driver's files are left alone for so many turns after they went back. (While a save loaded they had 2 GiB again after 30: 12-28.)
+    const AGAIN: u32 = 20;
+
+    /// `free`: bytes of memory (0: Windows does not say). `more`: more states are there than the least that stay. `quiet`: none is being made.
+    fn step(&mut self, now: u32, free: u64, more: bool, quiet: bool) -> Step {
+        if !more || !(1..ROOMY / 2).contains(&free) {
+            self.short = 0;
+            return Step::Stay;
+        }
+        self.short += 1;
+        if quiet && self.gave.is_none_or(|at| now.saturating_sub(at) >= Self::AGAIN) {
+            self.gave = Some(now);
+            return Step::Give;
+        }
+        if free < Self::SCANT || self.short > Self::PATIENT { Step::Throw } else { Step::Stay }
+    }
+}
+
+fn keep_ahead() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| super::dlss_inputs::says("LARP_PC_PSO_KEEP_AHEAD"))
+}
+
+/// One switch for the recorder's program cache and re-requests of known PSOs.
+pub(super) fn cache_opt() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| super::dlss_inputs::says("LARP_PC_PSO_CACHE_OPT"))
+}
 
 impl Made {
     /// The pipeline state, once it is made. It stays for [`STAYS`] turns after a draw wanted it ([`Pipelines::want`]).
@@ -408,8 +485,10 @@ impl Made {
     }
 
     /// For one thread alone: whether it is to make it now. (It stands in two queues when it was asked for ahead of its time first.)
-    fn begin(&self) -> bool {
-        let begins = self.asked.try_update(Ordering::AcqRel, Ordering::Acquire, |a| matches!(a, AHEAD | NOW).then_some(BEGUN)).is_ok();
+    fn begin(&self, ahead: bool) -> bool {
+        // A draw can promote the job after next() hands it out. Only an urgent worker may
+        // claim NOW. If AHEAD wins this race, its Maker is already visible to raise().
+        let begins = self.asked.try_update(Ordering::AcqRel, Ordering::Acquire, |a| (a == AHEAD || (!ahead && a == NOW)).then_some(BEGUN)).is_ok();
         if begins {
             self.since.store(clock(), Ordering::Release);
         }
@@ -573,6 +652,11 @@ pub struct Pipelines {
     drawn: bool,
     /// So many states stay ([`KEPT`]).
     most: usize,
+    /// And so many with little memory left: [`KEPT`], but in tests.
+    least: usize,
+    thrift: Mutex<Thrift>,
+    /// Went for want of memory before anybody drew with them, the likeliest last ([`Self::come_back`]).
+    lost: Mutex<Vec<Arc<Made>>>,
 }
 
 struct Shared {
@@ -632,12 +716,32 @@ struct Options {
     stream: bool,
     trim: bool,
     schedule: bool,
+    pace: bool,
     burst: bool,
     load_processors: usize,
     timing: bool,
 }
 
 impl Options {
+    fn ahead_limit(&self, pool: [usize; 2], pending: usize, hurry: bool, world: bool, screen: bool) -> (usize, bool) {
+        // world_drawn latches at the first world frame. The title can still report a loading
+        // screen (frontend active or no local player). Never reopen the startup pool on that,
+        // while still honouring explicit hurry() calls in-world.
+        if self.pace && world && !hurry {
+            return (pool[0], false);
+        }
+        let burst = self.burst && pending > pool[1];
+        let loading = self.load_processors > 0 && pending != 0 && (hurry || burst || !world || screen);
+        let mut limit = loading_limit(pool, self.load_processors, pending, loading);
+        if hurry || burst {
+            limit = pool[1];
+        } else if self.pace && loading {
+            // Leave at least half the logical processors for startup, recording and driver threads.
+            limit = limit.min((self.load_processors / 2).max(1));
+        }
+        (limit, loading)
+    }
+
     fn new(threads: usize, asked: Option<usize>) -> Self {
         let on = super::dlss_inputs::says;
         Self {
@@ -648,6 +752,7 @@ impl Options {
             stream: on("LARP_PC_PIPELINES_STREAM"),
             trim: on("LARP_PC_PIPELINES_TRIM_CHECK"),
             schedule: on("LARP_PC_PIPELINES_SCHEDULE"),
+            pace: super::preload::paced(),
             // Extra background work can compete with recording. Measure it separately and respect an explicit in-play cap.
             burst: super::screen::on("LARP_PC_PIPELINES_BURST") && asked.is_none(),
             load_processors: if threads != 0 && asked.is_none() && on("LARP_PC_AHEAD_LOAD_BOOST") {
@@ -716,14 +821,15 @@ impl Pipelines {
     /// The same, which keeps what the driver makes.
     pub(crate) fn with(device: &ID3D12Device, pack: Arc<Pack>, threads: usize, compiled: Option<Compiled>) -> Result<Self, String> {
         let asked = ahead_asked();
+        let options = Options::new(threads, asked);
         let shared = Arc::new(Shared {
             device: device.cast().map_err(|e| format!("a device without pipeline streams: {e}"))?,
             pack,
             compiled,
             finished: OnceLock::new(),
             broken: OnceLock::new(),
-            most_ahead: most_ahead(threads, asked),
-            options: Options::new(threads, asked),
+            most_ahead: most_ahead(threads, asked, options.pace),
+            options,
             restore: Restore::default(),
             formats: Formats::of(device),
             all: RwLock::default(),
@@ -757,7 +863,7 @@ impl Pipelines {
         let threads = (0..threads).map(start).collect::<Result<Vec<_>, _>>()?;
         // The standalone compiler never installs a state in the live set.
         let drops = if !threads.is_empty() && super::dlss_inputs::says("LARP_PC_PSO_ASYNC_DROP") { PsoDrops::new(4) } else { None };
-        Ok(Self { drops, shared, threads, drawn: false, most: KEPT })
+        Ok(Self { drops, shared, threads, drawn: false, most: KEPT, least: KEPT, thrift: Mutex::default(), lost: Mutex::default() })
     }
 
     /// From now on what counts as kept ([`Self::keep`]) has its other half with Windows, too; what `finished` does not know is made for that.
@@ -801,8 +907,7 @@ impl Pipelines {
 
     /// Whether anything that was asked for is not made yet.
     pub(super) fn busy(&self) -> bool {
-        let s = &*self.shared;
-        s.asked.load(Ordering::Acquire) > s.made.load(Ordering::Acquire) + s.failed.load(Ordering::Acquire)
+        self.pending() != 0
     }
 
     /// Whether a state a draw ever wanted is taken away. A PC with memory enough keeps those: one that comes back is made from disk, but a draw waits for
@@ -828,9 +933,28 @@ impl Pipelines {
         self.shared.ask(of, quad, NOW, false)
     }
 
+    /// The program already holds the canonical entry from this index. Eviction
+    /// takes only its state. Reuse the entry but still synchronize with take()
+    /// and promote any queued or in-progress preparation as in get().
+    pub(super) fn request_again(&self, made: &Arc<Made>, of: &Pipeline, quad: bool) {
+        if cache_opt() {
+            self.shared.request(made, NOW, false);
+        } else {
+            drop(self.get(of, quad));
+        }
+    }
+
     /// [`Self::get`] for a pipeline a later draw may want: made when nothing else is to do.
     pub fn prepare(&self, of: &Pipeline, quad: bool) -> Arc<Made> {
+        if self.shared.options.pace && !self.threads.is_empty() {
+            super::preload::pace_startup(|| self.pending());
+        }
         self.shared.ask(of, quad, AHEAD, false)
+    }
+
+    fn pending(&self) -> u64 {
+        let s = &self.shared;
+        s.asked.load(Ordering::Acquire).saturating_sub(s.made.load(Ordering::Acquire) + s.failed.load(Ordering::Acquire))
     }
 
     /// The same for one a draw wants in a moment: before all others that are made ahead.
@@ -963,7 +1087,22 @@ impl Pipelines {
             drop(free);
         }
         let count = lock(&s.there).len();
-        let most = if count > KEPT.min(self.most) && (1..ROOMY / 2).contains(&memory_free()) { KEPT.min(self.most) } else { self.most };
+        let least = self.least.min(self.most);
+        let free = memory_left();
+        let throws = if keep_ahead() {
+            let step = lock(&self.thrift).step(now, free, count > least, self.pending() == 0);
+            if step == Step::Give {
+                let open = crate::system::trim::the_drivers();
+                tracing::info!("PC renderer: {} MiB of memory were free with {count} pipelines there: the driver's files ({} MiB of them open) go back first, now {} MiB are", free >> 20, open >> 20, memory_left() >> 20);
+            }
+            step == Step::Throw
+        } else {
+            count > least && (1..ROOMY / 2).contains(&free)
+        };
+        let most = if throws { least } else { self.most };
+        if keep_ahead() && !throws && count < self.most {
+            self.come_back(free);
+        }
         if count <= most || now <= STAYS || ALL_STAY.load(Ordering::Relaxed) {
             return now;
         }
@@ -991,13 +1130,42 @@ impl Pipelines {
             })
             .unzip();
         went.sort_unstable();
-        went.iter().rev().for_each(|&i| drop(there.swap_remove(i)));
+        let went: Vec<_> = went.iter().rev().map(|&i| there.swap_remove(i)).collect();
         lock(&s.there).append(&mut there);
+        if throws && keep_ahead() {
+            if lock(&self.lost).is_empty() {
+                tracing::info!("PC renderer: only {} MiB of memory are free: pipelines nothing was drawn with yet go, {} were there", free >> 20, count);
+            }
+            // (The last ones there are the least likely, and went first.)
+            lock(&self.lost).extend(went.into_iter().filter(|m| m.last.load(Ordering::Relaxed) == 0));
+        }
         if !states.is_empty() {
             s.gone.fetch_add(states.len() as u64, Ordering::AcqRel);
             lock(&s.going).push_back((Instant::now(), states));
         }
         now
+    }
+
+    /// With memory enough again, some of what went for want of it are made again: before the world is there. In play nothing goes on by itself
+    /// ([`super::preload`]).
+    fn come_back(&self, free: u64) {
+        /// So many in a turn: some 40 MiB, and memory is looked at in between.
+        const SOME: usize = 128;
+        // (Another test may have drawn a world meanwhile.)
+        if free < ROOMY || (!cfg!(test) && super::frames::world_drawn()) || self.pending() != 0 {
+            return;
+        }
+        let mut lost = lock(&self.lost);
+        if lost.is_empty() {
+            return;
+        }
+        let from = lost.len().saturating_sub(SOME);
+        let some = lost.split_off(from);
+        // (One a draw asked for meanwhile is there already, or on its way: then this asks for nothing.)
+        some.iter().rev().for_each(|made| self.shared.request(made, AHEAD, false));
+        if lost.is_empty() {
+            tracing::info!("PC renderer: {} MiB of memory are free: the pipelines that went are there again", free >> 20);
+        }
     }
 
     /// The names of the pipelines draws wanted since a turn, the latest first.
@@ -1052,7 +1220,7 @@ impl Drop for Pipelines {
             let _ = t.join();
         }
         for made in left {
-            if made.begin() {
+            if made.begin(false) {
                 made.finish(Err("given up: the renderer ends".to_owned()));
             }
         }
@@ -1097,6 +1265,11 @@ impl Shared {
         let made = find_or_describe(&self.all, of, quad, self.options.shared_lookup, |name| {
             self.describe(of, quad, name).unwrap_or_else(|why| Made::refused(why, name))
         });
+        self.request(&made, urgency, next);
+        made
+    }
+
+    fn request(&self, made: &Arc<Made>, urgency: u8, next: bool) {
         let before = {
             // (Its state is being taken away now, perhaps: that is over, or not begun, with this.)
             let _whole = lock(&made.done);
@@ -1128,9 +1301,8 @@ impl Shared {
                 }
             }
         } else if urgency == NOW && before == BEGUN && made.there().is_none() {
-            self.raise(&made);
+            self.raise(made);
         }
-        made
     }
 
     /// A draw waits for what a thread of low rank has begun already: that thread gets the rank of those that make what a draw waits for.
@@ -1144,7 +1316,7 @@ impl Shared {
         // SAFETY: a thread of this process, which cannot end while it is among the makers; the handle is closed here.
         unsafe {
             let Ok(thread) = OpenThread(THREAD_SET_INFORMATION | THREAD_QUERY_INFORMATION, false, maker.thread) else { return };
-            let _ = SetThreadPriority(thread, THREAD_PRIORITY_ABOVE_NORMAL);
+            let _ = SetThreadPriority(thread, worker_priority(false));
             crate::engine::placement::back(thread.0, maker.before);
             let _ = CloseHandle(thread);
         }
@@ -1155,7 +1327,7 @@ impl Shared {
         // SAFETY: a plain question.
         let thread = unsafe { GetCurrentThreadId() };
         lock(&self.makers).push(Maker { of: made.clone(), thread, before: crate::engine::placement::before(), raised: false });
-        self.make_one(made);
+        self.make_one(made, true);
         let mut makers = lock(&self.makers);
         let at = makers.iter().position(|m| m.thread == thread);
         at.is_some_and(|at| makers.swap_remove(at).raised)
@@ -1281,16 +1453,16 @@ impl Shared {
     /// A thread's work, until it is over.
     fn make_all(&self) {
         let mut behind = None;
-        while let Some((made, ahead)) = self.next() {
+        while let Some((made, ahead)) = self.next(super::frames::world_drawn) {
             if behind != Some(ahead) {
                 behind = Some(ahead);
                 // The game's own threads go before work nobody waits for. What a frame stands still for goes before them. (As in LarpSandwich Native.)
                 // SAFETY: this thread's own priority.
-                let _ = unsafe { SetThreadPriority(GetCurrentThread(), if ahead { THREAD_PRIORITY_BELOW_NORMAL } else { THREAD_PRIORITY_ABOVE_NORMAL }) };
+                let _ = unsafe { SetThreadPriority(GetCurrentThread(), worker_priority(ahead)) };
             }
             crate::engine::placement::behind(ahead);
             if !ahead {
-                self.make_one(&made);
+                self.make_one(&made, false);
                 continue;
             }
             if self.make_ahead(&made) {
@@ -1311,24 +1483,16 @@ impl Shared {
 
     /// The requested concurrency and whether it needs a memory check. Keep the guard through the
     /// last few loading jobs, even when the taper has already brought the CPU limit back to two.
-    fn ahead_limit(&self, q: &Queues) -> (usize, bool) {
-        // Preserve explicit burst and blocking preparation. A backlog by itself never triggers the automatic boost in play.
-        let burst = self.options.burst && q.ahead.len() > self.most_ahead[1];
-        let loading = self.options.load_processors > 0 && !q.ahead.is_empty()
-            && (q.hurries || burst || !super::frames::world_drawn() || tequila_input::on_loading_screen());
-        let limit = if q.hurries || burst {
-            self.most_ahead[1]
-        } else {
-            loading_limit(self.most_ahead, self.options.load_processors, q.ahead.len(), loading)
-        };
-        (limit, loading)
+    fn ahead_limit(&self, q: &Queues, world: bool) -> (usize, bool) {
+        let screen = !self.options.pace && world && !q.ahead.is_empty() && tequila_input::on_loading_screen();
+        self.options.ahead_limit(self.most_ahead, q.ahead.len(), q.hurries, world, screen)
     }
 
     fn can_help(&self, q: &Queues) -> bool {
         if q.at_ahead == 0 && q.ahead.len() == 1 {
             return true;
         }
-        let (limit, loading) = self.ahead_limit(q);
+        let (limit, loading) = self.ahead_limit(q, super::frames::world_drawn());
         if loading {
             // One worker checks headroom. Do not wake the entire pool on every push to a memory-limited queue.
             return !q.load.checking && q.at_ahead < limit && (q.load.sampled.is_none() || q.at_ahead < q.load.slots);
@@ -1337,7 +1501,7 @@ impl Shared {
     }
 
     /// The first of what draws want, else the first of what is made ahead (then `true` beside it). Waits for one; none when it is over.
-    fn next(&self) -> Option<(Arc<Made>, bool)> {
+    fn next(&self, world: impl Fn() -> bool) -> Option<(Arc<Made>, bool)> {
         let mut q = lock(&self.queues);
         loop {
             if q.over {
@@ -1346,7 +1510,7 @@ impl Shared {
             if let Some(made) = q.now.pop_front() {
                 return Some((made, false));
             }
-            let (mut limit, loading) = self.ahead_limit(&q);
+            let (mut limit, loading) = self.ahead_limit(&q, world());
             if loading {
                 if q.load.checking {
                     q = self.work.wait(q).unwrap_or_else(PoisonError::into_inner);
@@ -1357,7 +1521,7 @@ impl Shared {
                     q.load.checking = true;
                     let paused = q.load.sampled.is_some() && q.load.slots == 0;
                     drop(q);
-                    let slots = free_slots(self.most_ahead[0]);
+                    let slots = free_slots(self.most_ahead[0].max(AHEAD_BESIDE));
                     if slots == Some(0) && !paused {
                         tracing::warn!("PC renderer: pausing pipeline warmup under critical memory pressure");
                     } else if slots.is_none() {
@@ -1397,9 +1561,8 @@ impl Shared {
         }
     }
 
-    fn make_one(&self, made: &Arc<Made>) {
-        let now = made.asked.load(Ordering::Acquire) == NOW;
-        let Some(recipe) = made.recipe.as_ref().filter(|_| made.begin()) else { return };
+    fn make_one(&self, made: &Arc<Made>, ahead: bool) {
+        let Some(recipe) = made.recipe.as_ref().filter(|_| made.begin(ahead)) else { return };
         let active = self.making.fetch_add(1, Ordering::AcqRel) + 1;
         if self.options.timing {
             self.restore.peak.fetch_max(active, Ordering::Relaxed);
@@ -1410,7 +1573,7 @@ impl Shared {
         let make = || recipe.make(self, &mut hit);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(make)).unwrap_or_else(|_| Err("its making panicked".to_owned()));
         let micros = began.elapsed().as_micros() as u64;
-        if now && began.elapsed() >= LONG && self.long.fetch_add(1, Ordering::AcqRel) < TOLD {
+        if !ahead && began.elapsed() >= LONG && self.long.fetch_add(1, Ordering::AcqRel) < TOLD {
             let from = match &result {
                 Ok((_, true)) => "from disk",
                 Ok(_) => "compiled",
@@ -1418,6 +1581,8 @@ impl Shared {
             };
             tracing::info!("PC renderer: {}: a draw waited {:.0} ms for it ({from}); its thread was at work for {:.0} % of that", recipe.programs, micros as f64 / 1000.0, at_work.share());
         }
+        // Only what a draw waited for: many threads at the driver at once are slower for other reasons.
+        let work = (!ahead && matches!(result, Ok((_, true)))).then(|| worked(micros, at_work.share()));
         match &result {
             Ok((_, false)) => slow::spent(On::Compiled, began.elapsed()),
             Ok(_) if began.elapsed() >= LONG && at_work.share() < 50.0 => slow::spent(On::Stood, began.elapsed()),
@@ -1442,7 +1607,16 @@ impl Shared {
         if there {
             lock(&self.there).push(made.clone());
         }
+        // (Behind the draw's back: this may write a file.)
+        if let Some(work) = work {
+            super::finished::loaded(work);
+        }
     }
+}
+
+/// How long a thread was at work that took so many microseconds, `share` of a hundred of them running ([`AtWork::share`]).
+fn worked(micros: u64, share: f64) -> Duration {
+    Duration::from_micros((micros as f64 * share.clamp(0.0, 100.0) / 100.0) as u64)
 }
 
 /// The existing "from disk" timer covers all of Recipe::make, including shader selection and the D3D12 call.
@@ -2412,7 +2586,14 @@ pub(crate) mod tests {
         assert_eq!(order, [2, 0, 1].map(|i| asked[i].name));
         // A draw's own goes before all of them.
         pipelines.get(&b, false);
-        assert!(pipelines.shared.next().is_some_and(|(made, ahead)| Arc::ptr_eq(&made, &asked[1]) && !ahead));
+        assert!(pipelines.shared.next(|| true).is_some_and(|(made, ahead)| Arc::ptr_eq(&made, &asked[1]) && !ahead));
+        // Recorders already holding the same entry promote it just once.
+        for _ in 0..2 {
+            pipelines.request_again(&asked[0], &a, false);
+        }
+        let queues = lock(&pipelines.shared.queues);
+        assert_eq!(queues.now.len(), 1);
+        assert!(Arc::ptr_eq(&queues.now[0], &asked[0]));
     }
 
     #[test]
@@ -2466,20 +2647,56 @@ pub(crate) mod tests {
         assert_eq!(["low", "Medium", "high", "max", "3", "99", "0", "x"].map(|v| super::threads_by(v, 24)), [Some(6), Some(12), Some(18), Some(24), Some(3), Some(32), Some(1), None]);
         assert_eq!(["low", "med", "high", "full"].map(|v| super::threads_by(v, 2)), [Some(1), Some(2), Some(2), Some(2)]);
         // One stays for what a draw waits for.
-        assert_eq!([(18, None), (18, Some(3)), (4, Some(9)), (3, None)].map(|(all, asked)| super::most_ahead(all, asked)), [[2, 17], [3, 17], [3, 3], [1, 2]]);
-        assert_eq!([(1, None), (2, Some(1))].map(|(all, asked)| super::most_ahead(all, asked)), [[usize::MAX; 2], [1, usize::MAX]]);
+        assert_eq!([(18, None), (18, Some(3)), (4, Some(9)), (3, None)].map(|(all, asked)| super::most_ahead(all, asked, false)), [[2, 17], [3, 17], [3, 3], [1, 2]]);
+        assert_eq!([(1, None), (2, Some(1))].map(|(all, asked)| super::most_ahead(all, asked, false)), [[usize::MAX; 2], [1, usize::MAX]]);
+    }
+
+    #[test]
+    fn the_first_world_frame_ends_the_startup_boost_even_with_a_stale_loading_screen() {
+        let mut options = Options::new(12, None);
+        options.pace = true;
+        options.load_processors = 16;
+        options.burst = false;
+        let pool = most_ahead(12, None, true);
+        assert_eq!(options.ahead_limit(pool, 6004, false, false, true), (8, true));
+        assert_eq!(options.ahead_limit(pool, 6004, false, true, true), (1, false));
+        options.burst = true;
+        assert_eq!(options.ahead_limit(pool, 6004, false, true, true), (1, false));
+        assert_eq!(options.ahead_limit(pool, 6004, true, true, false), (11, true));
+        assert_eq!(most_ahead(12, Some(3), true), [3, 11]);
+        assert_eq!(most_ahead(2, None, true), [1, 1]);
+        assert_eq!(most_ahead(1, None, true), [1, 1]);
+        options.pace = false;
+        options.burst = false;
+        let pool = most_ahead(12, None, false);
+        assert_eq!(options.ahead_limit(pool, 6004, false, true, true), (11, true));
+        assert_eq!(options.ahead_limit(pool, 6004, false, true, false), (2, false));
+    }
+
+    #[test]
+    fn a_worker_cannot_claim_a_promoted_job_at_background_priority() {
+        assert_eq!(worker_priority(true), THREAD_PRIORITY_BELOW_NORMAL);
+        assert_eq!(worker_priority(false), THREAD_PRIORITY_ABOVE_NORMAL);
+        let made = Made::new(Arc::new(Plan { slot_entries: Vec::new(), system: None, stages: Vec::new(), dwords: 0 }), None, Rectangles::No, None, NAMELESS);
+        made.asked.store(AHEAD, Ordering::Release);
+        // The background worker has popped the job, but the draw raises it before begin().
+        assert_eq!(made.asked.fetch_max(NOW, Ordering::AcqRel), AHEAD);
+        assert!(!made.begin(true));
+        assert_eq!(made.since.load(Ordering::Acquire), 0);
+        assert!(made.begin(false));
+        assert!(!made.begin(true) && !made.begin(false));
     }
 
     #[test]
     fn a_loading_backlog_yields_to_play_and_reserves_a_draw_worker() {
-        let pool = most_ahead(18, None);
+        let pool = most_ahead(18, None, false);
         assert_eq!(loading_limit(pool, 24, 4374, true), 17);
         assert_eq!(loading_limit(pool, 24, 4374, false), AHEAD_BESIDE);
         assert_eq!(loading_limit(pool, 0, 4374, true), AHEAD_BESIDE);
         assert_eq!(loading_limit(pool, 8, 4374, true), 6);
         assert_eq!(loading_limit(pool, 4, 4374, true), 2);
         assert_eq!([128, 64, 32, 16, 1].map(|n| loading_limit(pool, 24, n, true)), [16, 8, 4, 2, 2]);
-        assert_eq!(loading_limit(most_ahead(2, None), 24, 4374, true), usize::MAX);
+        assert_eq!(loading_limit(most_ahead(2, None, false), 24, 4374, true), usize::MAX);
     }
 
     #[test]
@@ -2487,7 +2704,8 @@ pub(crate) mod tests {
         const G: u64 = 1 << 30;
         for ram in [8, 16] {
             assert_eq!(load_slots(ram * G, 32 * G, ram * G, AHEAD_BESIDE), AHEAD_BESIDE);
-            assert_eq!(load_slots(ram * G, 32 * G, ram * G, most_ahead(3, None)[0]), 1);
+            assert_eq!(load_slots(ram * G, 32 * G, ram * G, most_ahead(12, None, true)[0].max(AHEAD_BESIDE)), AHEAD_BESIDE);
+            assert_eq!(load_slots(ram * G, 32 * G, ram * G, most_ahead(3, None, false)[0]), 1);
         }
         let slots = |commit, ram| load_slots(32 * G, commit, ram, AHEAD_BESIDE);
         assert_eq!(slots(5 * G, 20 * G), 3);
@@ -2512,7 +2730,7 @@ pub(crate) mod tests {
         let (Some(device), Some(pack)) = (device(), small_pack("load-slots")) else { return };
         let mut pipelines = Pipelines::new(&device, pack, 0).unwrap();
         let shared = Arc::get_mut(&mut pipelines.shared).unwrap();
-        shared.most_ahead = most_ahead(6, None);
+        shared.most_ahead = most_ahead(6, None, true);
         shared.options.load_processors = 8;
         shared.options.burst = false;
         let with_mask = |sample_mask| described(V_TRIANGLE, None, Graphics { sample_mask, ..depth_alone() });
@@ -2530,7 +2748,7 @@ pub(crate) mod tests {
                 let q = lock(&s.queues);
                 let _ = ready.send(());
                 drop(s.work.wait_while(q, |q| !q.over && q.load.sampled.is_none()).unwrap());
-                if let Some((_, ahead)) = s.next() {
+                if let Some((_, ahead)) = s.next(|| false) {
                     let _ = sent.send(ahead);
                 }
             }));
@@ -2837,10 +3055,10 @@ pub(crate) mod tests {
         pipelines.get(&with_mask(3), false);
         pipelines.prepare(&with_mask(9), false);
         assert!(pipelines.busy(), "whoever comes behind all of these waits");
-        let order: Vec<(Arc<Made>, bool)> = (0..5).map(|_| pipelines.shared.next().unwrap()).collect();
+        let order: Vec<(Arc<Made>, bool)> = (0..5).map(|_| pipelines.shared.next(|| true).unwrap()).collect();
         for ((made, was_ahead), (want, ahead_too)) in order.iter().zip([(&wanted, false), (&ahead[2], false), (&ahead[0], true), (&ahead[1], true), (&ahead[2], true)]) {
             assert!(Arc::ptr_eq(made, want) && *was_ahead == ahead_too);
-            pipelines.shared.make_one(made);
+            pipelines.shared.make_one(made, *was_ahead);
         }
         // Made once though it came twice.
         let stats = pipelines.stats();
@@ -2853,6 +3071,7 @@ pub(crate) mod tests {
         // Windows says a little less than there is.
         assert_eq!([8, 16, 32, 64].map(|gb: u64| kept_with((gb << 30) - (900 << 20))), [KEPT, KEPT, 2 * KEPT, 4 * KEPT]);
         assert_eq!([8, 16, 32, 64].map(|gb: u64| roomier(KEPT, (gb << 30) - (900 << 20))), [KEPT, 3 * KEPT, 3 * KEPT, 3 * KEPT]);
+        assert_eq!((roomier(KEPT, PRELOAD_MIN_RAM - 1), roomier(KEPT, PRELOAD_MIN_RAM)), (KEPT, 3 * KEPT));
         assert_eq!((roomier(500, 16 << 30), roomier(4 * KEPT, 64 << 30)), (500, 4 * KEPT));
         assert!(kept_here() >= KEPT);
         // A thread that sleeps is not at work.
@@ -2880,7 +3099,7 @@ pub(crate) mod tests {
         let (rank, thread) = (|| unsafe { GetThreadPriority(GetCurrentThread()) }, unsafe { GetCurrentThreadId() });
         // SAFETY: as above.
         unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) }.unwrap();
-        assert!(one.begin() && other.begin());
+        assert!(one.begin(true) && other.begin(true));
         lock(&s.makers).push(Maker { of: one.clone(), thread, before: 0, raised: false });
         pipelines.prepare(&with_mask(1), false);
         pipelines.get(&with_mask(2), false);
@@ -2901,7 +3120,7 @@ pub(crate) mod tests {
         let pipelines = Pipelines::new(&device, pack, 0).unwrap();
         let made = pipelines.get(&described(V_TRIANGLE, None, depth_alone()), false);
         assert!(made.stuck().is_none(), "nobody is at it");
-        assert!(made.begin() && made.stuck().is_none(), "it has only just begun");
+        assert!(made.begin(false) && made.stuck().is_none(), "it has only just begun");
         let long = STUCK.as_millis() as u64 + 1000;
         made.since.store(clock() - long, Ordering::Release);
         assert_eq!(made.stuck().as_deref(), Some("vertex 0000000000000002"));
@@ -3095,6 +3314,73 @@ pub(crate) mod tests {
         assert!(all[..3].iter().all(|m| pipelines.want(m)));
         turns(3 * STAYS);
         assert_eq!(all.each_ref().map(|m| m.state().is_some()), [true, true, true, false]);
+    }
+
+    thread_local! {
+        /// So much memory is free on this thread, whatever Windows says.
+        pub(super) static FREE: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    }
+
+    const MIB: u64 = 1 << 20;
+
+    #[test]
+    fn the_drivers_files_go_before_what_was_made_ahead() {
+        let mut thrift = Thrift::default();
+        // The menu of 12-28: short, then the files gave what was missing.
+        assert_eq!(thrift.step(1, 900 * MIB, true, false), Step::Stay, "never while something is made: the driver holds a lock then");
+        assert_eq!(thrift.step(2, 900 * MIB, true, true), Step::Give);
+        assert_eq!(thrift.step(3, 2300 * MIB, true, true), Step::Stay);
+        assert_eq!(thrift.short, 0);
+        // Short again soon after: the files have nothing yet. What was made ahead goes when it lasts, not before.
+        for turn in 4..4 + Thrift::PATIENT {
+            assert_eq!(thrift.step(turn, 900 * MIB, true, true), Step::Stay, "{turn}");
+        }
+        assert_eq!(thrift.step(14, 900 * MIB, true, true), Step::Throw);
+        // A while after they went back the files are asked again.
+        assert_eq!(thrift.step(2 + Thrift::AGAIN, 900 * MIB, true, true), Step::Give);
+        // With next to nothing left nobody waits.
+        assert_eq!(thrift.step(30, 400 * MIB, true, true), Step::Throw);
+        // There are no more than stay in any case, or Windows does not say what is free.
+        assert_eq!([thrift.step(200, 400 * MIB, false, true), thrift.step(201, 0, true, true)], [Step::Stay; 2]);
+    }
+
+    #[test]
+    fn what_went_for_want_of_memory_comes_again_before_play() {
+        let (Some(device), Some(pack)) = (device(), small_pack("comes-back")) else { return };
+        let mut pipelines = Pipelines::new(&device, pack, 1).unwrap().at_most(8);
+        pipelines.least = 2;
+        let long = Duration::from_secs(20);
+        let all: Vec<_> = (0..6).map(|sample_mask| pipelines.prepare(&described(V_TRIANGLE, None, Graphics { sample_mask, ..depth_alone() }), false)).collect();
+        assert!(all.iter().all(|m| m.wait(long).is_some()));
+        counted(&pipelines, 6);
+        let there = || all.iter().map(|m| u32::from(m.state().is_some())).collect::<Vec<_>>();
+        // SAFETY: nothing here has a state in a list.
+        let turns = |n: u32| (0..n).for_each(|_| _ = unsafe { pipelines.turn(&|_| true) });
+        FREE.set(Some(3 * ROOMY));
+        turns(STAYS);
+        assert!(pipelines.want(&all[5]));
+        // Short, but not for long enough.
+        FREE.set(Some(900 * MIB));
+        turns(Thrift::PATIENT);
+        assert_eq!(there(), [1; 6]);
+        FREE.set(Some(3 * ROOMY));
+        turns(1);
+        FREE.set(Some(900 * MIB));
+        turns(Thrift::PATIENT + 3);
+        // It lasts: what nobody drew with goes, the least likely first, and what was drawn with stays.
+        assert_eq!(there(), [1, 0, 0, 0, 0, 1]);
+        assert_eq!(pipelines.stats().gone, 4);
+        // More is free, but not enough yet; then there is.
+        FREE.set(Some(ROOMY - 1));
+        turns(3);
+        assert_eq!(there().iter().sum::<u32>(), 2);
+        FREE.set(Some(ROOMY));
+        turns(1);
+        assert!(all.iter().all(|m| m.wait(long).is_some()));
+        counted(&pipelines, 6);
+        turns(3);
+        assert_eq!((there(), pipelines.stats().made, lock(&pipelines.lost).len()), (vec![1; 6], 10, 0));
+        FREE.set(None);
     }
 
     thread_local! {
@@ -3411,6 +3697,47 @@ pub(crate) mod tests {
         assert_eq!(complaints(&device), Vec::<String>::new());
         drop(pipelines);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 193 ms at Windows' lock are no work of the driver's.
+    #[test]
+    fn only_a_threads_own_work_counts() {
+        assert_eq!([(100_000, 99.0), (193_000, 5.0), (80_000, 104.0), (80_000, -1.0)].map(|(us, share)| worked(us, share).as_millis()), [99, 9, 80, 0]);
+    }
+
+    /// Names that are not trusted any more: the kept first halves serve, nothing is compiled whole, and it is over after one time.
+    #[test]
+    fn what_is_gone_through_again_keeps_its_first_half() {
+        if separate_refusals("what_is_gone_through_again_keeps_its_first_half") {
+            return;
+        }
+        use super::super::compiled::{Compiled, HEAD, card, tests::folder};
+        use super::super::{driver::Place, finished::Mark};
+        let (Some(device), Some(pack)) = (device(), small_pack("stale")) else { return };
+        let at = folder("stale-kept");
+        let _ = std::fs::remove_dir_all(&at);
+        std::fs::create_dir_all(&at).unwrap();
+        let (place, head) = (Place { name: "a".into(), made: 5, bytes: 0 }, [1; HEAD]);
+        let keeps = || {
+            let compiled = Compiled::open(&at, card(&device).expect("the card")).expect("the files");
+            let finished = Finished::open(&at, &head, &place).unwrap();
+            let pipelines = Pipelines::with(&device, pack.clone(), 0, Some(compiled)).unwrap().finishing(Some(finished));
+            [1, 2].map(|sample_mask| {
+                let of = described(V_TRIANGLE, None, Graphics { sample_mask, ..depth_alone() });
+                let missing = pipelines.missing(&of, false).unwrap().0;
+                pipelines.keep(&of, false).unwrap();
+                missing
+            })
+        };
+        assert_eq!(keeps(), [Missing::Whole; 2]);
+        assert_eq!(keeps(), [Missing::Nothing; 2], "a healthy cache has nothing to do");
+        let mark = Mark::new(&at, &head, &place);
+        std::fs::write(at.join("stale-a.bin"), [&b"HPCSTAL1"[..], &head, &5u64.to_le_bytes()].concat()).unwrap();
+        assert!(mark.settle());
+        assert_eq!(keeps(), [Missing::Rest; 2]);
+        assert!(!mark.settle());
+        assert_eq!(keeps(), [Missing::Nothing; 2]);
+        std::fs::remove_dir_all(&at).unwrap();
     }
 
     #[test]

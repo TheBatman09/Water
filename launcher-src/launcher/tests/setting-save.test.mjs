@@ -359,7 +359,7 @@ test('Neural Rendering is opt-in on eligible native RTX GPUs with an upscaler an
     assert.equal(dim(rtx, { upscaler, neural_rendering: 'on' })('neural_rendering'), false)
     assert.equal(dim(rtx, { upscaler, neural_rendering: 'on' })('neural_rendering_scale'), true)
   }
-  assert.equal(titleSwitchOff.neural_rendering, 'off')
+  assert.deepEqual(segmentedTitleControls.neural_rendering.map(o => o.value), ['off', 'on', 'force on'])
   assert.deepEqual(segmentedTitleControls.neural_rendering_scale.map(o => o.value), ['default', '75%', '50%', '25%'])
   const app = launcher(rtx, { neural_rendering: 'on' })
   app.saveTitleSetting('neural_rendering_scale', '25%')
@@ -448,6 +448,28 @@ test('Beer RR brings DLSS and Ray Reconstruction with it, and goes off with eith
   const radeon = launcher(amd, {})
   radeon.config = { launch: {} }
   assert.equal(radeon.getFieldDimState('raw_reflections').disabled, true)
+})
+
+test('Path Tracing needs Native and an RTX card, brings DLSS and Ray Reconstruction, and goes off with either', () => {
+  const on = (mode, values) => {
+    const app = launcher(nvidia, values)
+    app.saveTitleSetting('path_tracing', mode)
+    return app.batch
+  }
+  assert.deepEqual(on('lite', {}), { path_tracing: 'lite', ray_reconstruction: 'on' })
+  assert.deepEqual(on('full', { upscaler: 'fsr' }), { path_tracing: 'full', ray_reconstruction: 'on', upscaler: 'dlss' })
+  assert.deepEqual(on('off', { path_tracing: 'full', ray_reconstruction: 'on' }), { path_tracing: 'off' })
+  for (const [key, value] of [['ray_reconstruction', 'off'], ['upscaler', 'xess']]) {
+    const app = launcher(nvidia, { upscaler: 'dlss', ray_reconstruction: 'on', path_tracing: 'full' })
+    app.saveTitleSetting(key, value)
+    assert.equal(app.batch.path_tracing, 'off', key)
+  }
+  const dim = (gpu, native) => {
+    const app = launcher(gpu, {})
+    app.config = { launch: { native } }
+    return app.getFieldDimState('path_tracing').disabled
+  }
+  assert.deepEqual([dim(nvidia, true), dim(nvidia, false), dim(amd, true)], [false, true, true])
 })
 
 test('Frame Warp says that its download is gone, unless it is there or on', () => {
