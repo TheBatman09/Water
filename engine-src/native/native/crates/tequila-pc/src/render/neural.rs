@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::*};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use larp_game::settings::{NrChoice, NrLevel};
+use larp_game::settings::NrLevel;
 use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
@@ -50,8 +50,11 @@ const TOLD_AFTER: Duration = Duration::from_secs(2);
 static ASKED: AtomicBool = AtomicBool::new(false);
 /// The player chose Neural Rendering's "force on".
 static FORCE: AtomicBool = AtomicBool::new(false);
+/// The part of the size it works at unless the player chose another. Above it the picture hardly comes closer to that of the whole size, while the cost
+/// goes on growing with the number of pixels.
+pub(crate) const USUAL_PART: f32 = 0.7;
 /// How much of the picture's width and height the model works at (bits of a float).
-static PART: AtomicU32 = AtomicU32::new(1f32.to_bits());
+static PART: AtomicU32 = AtomicU32::new(USUAL_PART.to_bits());
 /// Counts how often it was switched: what was refused before is tried again.
 static EPOCH: AtomicU64 = AtomicU64::new(0);
 /// It takes no frame as things are (refused, or no NGX): nothing is copied for it.
@@ -171,24 +174,31 @@ pub(crate) fn ask_level(of: NrLevel, value: Option<f32>) {
     *level = value.filter(|v| v.is_finite()).map_or(usual, |v| v.clamp(least, 1.0));
 }
 
-/// The same for what is no level. With another preset the model is made anew.
-pub(crate) fn ask_choice(of: NrChoice, value: Option<u32>) {
+/// The model's preset (`DLSSNR.Hint.Render.Preset`), an option of `settings.ini`: 0 to 3. A change makes the model anew.
+pub(crate) fn ask_preset(preset: Option<u32>) {
+    let preset = preset.map_or(DEFAULTS.preset, |v| v.min(3));
     let mut options = held(&OPTIONS);
     let before = options.preset;
-    match of {
-        NrChoice::Preset => options.preset = value.unwrap_or(DEFAULTS.preset).min(3),
-        NrChoice::Style => options.style = value.unwrap_or(DEFAULTS.style).min(3),
-        NrChoice::Mask => options.mask = value.map_or(DEFAULTS.mask, |v| v != 0),
-    }
-    let another = options.preset != before;
+    options.preset = preset;
     drop(options);
-    if another {
+    if before != preset {
         EPOCH.fetch_add(1, Relaxed);
         NO_USE.store(false, Relaxed);
     }
 }
 
-/// What is F1's alone. It counts from the next frame on.
+/// The model's look (`DLSSNR.Style`), an option of `settings.ini`: 0 standard, 1 natural, 2 cinematic, 3. Counts from the next frame on.
+pub(crate) fn ask_style(style: Option<u32>) {
+    let mut options = held(&OPTIONS);
+    options.style = style.map_or(DEFAULTS.style, |v| v.min(3));
+}
+
+/// Whether the model finds out by itself where its effect belongs, an option of `settings.ini` (Water's). Counts from the next frame on.
+pub(crate) fn ask_mask(mask: Option<bool>) {
+    held(&OPTIONS).mask = mask.unwrap_or(DEFAULTS.mask);
+}
+
+/// What is F1's alone (`ui` stays in `dlss5.ini`). It counts from the next frame on.
 pub(crate) fn configure(Options { ui, .. }: Options) {
     held(&OPTIONS).ui = ui;
 }

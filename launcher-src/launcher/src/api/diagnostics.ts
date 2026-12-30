@@ -31,6 +31,21 @@ export async function copyDiagnostics(config: Config, linesPerSource = 40): Prom
   await navigator.clipboard.writeText(await buildDiagnostics(config, linesPerSource))
 }
 
+/** A zip of the logs and settings with personal paths removed, made in the launcher's own folder. Nothing is sent. */
+export interface ProblemReport {
+  name: string
+  /** It is on the clipboard, as a file. */
+  copied: boolean
+}
+
+export function makeReport(config: Config): Promise<ProblemReport> {
+  return invoke<ProblemReport>('make_report', { config })
+}
+
+export function showReport(name: string): Promise<void> {
+  return invoke<void>('show_report', { name })
+}
+
 export function reportIssue(): Promise<void> {
   return invoke<void>('open_link', { name: 'report-issue' })
 }

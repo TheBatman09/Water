@@ -20,7 +20,7 @@ mod save_import;
 mod settings;
 mod shortcut;
 mod xemfg;
-// Kept for its checks and file handling. See platform::UPDATES.
+// (Some of it is for Linux or for tests only. See platform::UPDATES.)
 #[allow(dead_code)]
 mod updater;
 mod window_state;
@@ -717,8 +717,15 @@ async fn install_update(
     larp_exe: PathBuf,
     version: Option<String>,
 ) -> Reply<updater::UpdateInfo> {
-    let _ = (app, state, larp_exe, version);
-    Err("Updates are disabled in Water".into())
+    platform::authorize_update()?;
+    let state = state.inner().clone();
+    async_runtime::spawn_blocking(move || {
+        reply(freeze_for_update(&state, || {
+            updater::install_and_restart(&app, &state.base, &larp_exe, version.as_deref())
+        }))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// Community links the launcher may open. Only these fixed URLs are accepted.
@@ -1016,6 +1023,8 @@ fn main() {
             start_process,
             stop_process,
             diagnostics::build_diagnostics,
+            diagnostics::bundle::make_report,
+            diagnostics::bundle::show_report,
             runtime_status,
             runtimes::open_runtime_folder,
             first_run::resolve_game_path,

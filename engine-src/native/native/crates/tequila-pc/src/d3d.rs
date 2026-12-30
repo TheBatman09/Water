@@ -35,6 +35,10 @@ pub(crate) mod tests {
                 }
             }
         });
+        // Water's: Windows' software device, as for `render/testgpu.rs`. (This would take the PC's card whatever was asked for.)
+        if std::env::var("TEQUILA_TEST_WARP").is_ok_and(|v| v == "1") {
+            return crate::render::testgpu::Gpu::get().map(|gpu| gpu.device);
+        }
         let mut device: Option<ID3D12Device> = None;
         // SAFETY: a plain creation.
         unsafe { D3D12CreateDevice(None, D3D_FEATURE_LEVEL_12_0, &mut device) }.ok()?;

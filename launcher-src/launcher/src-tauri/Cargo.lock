@@ -2003,7 +2003,7 @@ dependencies = [
 
 [[package]]
 name = "larp-modman"
-version = "0.8.2"
+version = "1.0.0"
 
 [[package]]
 name = "libappindicator"
@@ -4463,7 +4463,7 @@ dependencies = [
 
 [[package]]
 name = "water-launcher"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "hex",

@@ -6,6 +6,22 @@ pub(super) struct Package {
     entries: Vec<(PathBuf, Vec<u8>)>,
     launcher: Option<Vec<u8>>,
     vodka: bool,
+    /// Files for the launcher's folder, above the engine's: of an archive in Water's layout ([`Place::Top`]).
+    top: Option<Vec<(PathBuf, Vec<u8>)>>,
+}
+
+impl Package {
+    /// The programs are of release `tag` and of one build, and the archive is Water's.
+    pub(super) fn verify(&self, tag: &str) -> Result<()> {
+        ensure!(self.top.is_some(), "This is not a release of Water");
+        let program = |name: &str| self.entries.iter().find(|(path, _)| path == Path::new(name)).map(|(_, bytes)| bytes.as_slice());
+        let core = program("water.exe").context("The update has no engine")?;
+        let native = program("water-native.exe").context("The update has no Native mode")?;
+        history::verify_pair(tag, core, self.launcher.as_deref().context("The update has no launcher")?)?;
+        let id = &history::build_stamp(core)?[..27];
+        ensure!(native.windows(id.len()).any(|word| word == id), "The Native mode is of another build");
+        Ok(())
+    }
 }
 
 pub(super) fn unpack(archive_file: File, rollback: Option<&str>) -> Result<Package> {
@@ -13,6 +29,7 @@ pub(super) fn unpack(archive_file: File, rollback: Option<&str>) -> Result<Packa
     let mut entries: Vec<(PathBuf, Vec<u8>)> = Vec::new();
     let mut launcher_bytes: Option<Vec<u8>> = None;
     let mut installed_vodka_exe = false;
+    let mut top = water_layout(&archive).then(Vec::new);
 
     let mut paths = std::collections::HashSet::new();
     let mut remaining = MAX_RELEASE_ZIP;
@@ -21,11 +38,20 @@ pub(super) fn unpack(archive_file: File, rollback: Option<&str>) -> Result<Packa
         if member.is_dir() {
             continue;
         }
-        let Some(rel) = allowed_release_entry(member.name()) else {
-            continue;
+        let (rel, above) = if top.is_some() {
+            match place(member.name())? {
+                Some(Place::Engine(name)) => (allowed_release_entry(&name).context("Unsupported file in the update")?, false),
+                Some(Place::Top(rel)) => (rel, true),
+                None => continue,
+            }
+        } else {
+            let Some(rel) = allowed_release_entry(member.name()) else {
+                continue;
+            };
+            (rel, false)
         };
         ensure!(
-            paths.insert(rel.to_string_lossy().to_ascii_lowercase()),
+            paths.insert(format!("{above}/{}", rel.to_string_lossy().to_ascii_lowercase())),
             "Duplicate release entry {}",
             rel.display()
         );
@@ -46,6 +72,10 @@ pub(super) fn unpack(archive_file: File, rollback: Option<&str>) -> Result<Packa
             rel.display()
         );
         remaining -= bytes.len() as u64;
+        if above {
+            top.get_or_insert_default().push((rel, bytes));
+            continue;
+        }
         if rel == Path::new("water.exe")
             || rel == Path::new("larp.exe")
             || rel == Path::new("water-launcher.exe")
@@ -89,7 +119,7 @@ pub(super) fn unpack(archive_file: File, rollback: Option<&str>) -> Result<Packa
 
     if let Some(tag) = rollback {
         ensure!(
-            installed_vodka_exe && !paths.contains("larp.exe"),
+            installed_vodka_exe && !paths.contains("false/larp.exe"),
             "This release predates paired Water builds"
         );
         let launcher = launcher_bytes
@@ -101,6 +131,7 @@ pub(super) fn unpack(archive_file: File, rollback: Option<&str>) -> Result<Packa
         entries,
         launcher: launcher_bytes,
         vodka: installed_vodka_exe,
+        top,
     })
 }
 
@@ -472,17 +503,26 @@ pub(super) fn apply(
             let dest = root.join(rel);
             staged.push((stage(&dest, bytes)?, dest, bytes));
         }
+        // Texts beside the launcher: only of Water's archive, whose engine is in a folder beside the launcher ([`UpdateTarget::fits`]).
+        if let (Some(top), Some(above)) = (&package.top, root.parent()) {
+            for (rel, bytes) in top {
+                journal.ensure_parent(above, rel)?;
+                let dest = above.join(rel);
+                staged.push((stage(&dest, bytes)?, dest, bytes));
+            }
+        }
         let canonical = root.join("water-launcher.exe");
         let mut launchers = Vec::new();
         let mut target = current;
         if let (Some(current), Some(bytes)) = (current, &package.launcher) {
-            if canonical != current
+            if package.top.is_none()
+                && canonical != current
                 && fs::canonicalize(&canonical).ok() != Some(fs::canonicalize(current)?)
             {
                 launchers.push((stage(&canonical, bytes)?, canonical.as_path(), bytes, false));
             }
             launchers.push((stage(current, bytes)?, current, bytes, true));
-            target = Some(&canonical);
+            target = Some(if package.top.is_some() { current } else { &canonical });
         }
 
         for (file, dest, bytes) in staged {
@@ -519,6 +559,7 @@ mod tests {
             ],
             launcher: Some(b"new launcher".to_vec()),
             vodka: true,
+            top: None,
         }
     }
 

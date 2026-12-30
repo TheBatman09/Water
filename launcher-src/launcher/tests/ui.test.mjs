@@ -110,9 +110,10 @@ test('Arabic labels, keybind and console data bindings survive shared rendering'
   }
 })
 
-test('first-person FOV includes default and every angle in both slider directions', () => {
+test('both FOVs include default and every angle in both slider directions', () => {
   const choices = Array.from({ length: 51 }, (_, i) => String(i + 70))
   assert.equal(postfxFields[postfxFields.indexOf('first_person') + 1], 'first_person_fov')
+  assert.equal(postfxFields[postfxFields.indexOf('first_person_fov') + 1], 'third_person_fov')
   for (const [position, value] of ['default', ...choices].entries()) {
     const slider = fovSlider(choices, value, 'Default')
     assert.equal(slider.index, position)

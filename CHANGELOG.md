@@ -1,5 +1,45 @@
 # Water changelog
 
+## 0.5.0 - Tequila 1.0.0, finer hair and a third-person field of view
+
+You can extract it over 0.3.0, 0.3.1 or 0.4.0. **Native makes its shaders again once**, which takes as long as the first time.
+
+### Native mode (`engine\water-native.exe`)
+
+Now from Tequila v1.0.0 (recompdev, Marc Mas, thefrizzynero, albiiced and others; GPL-3.0-or-later). What that brings is in [Tequila's changelog](https://github.com/recompdev/tequila/blob/main/CHANGELOG.md), among it:
+
+- Trees and objects change their detail more smoothly, and new textures fade in.
+- HDR with RenoDX and its own controls in the F10 menu.
+- Ultrawide: the interface, films and mini-games keep their shape. **HUD placement** puts the HUD in the middle or at the edges.
+- Steadier Ray Reconstruction, shadows of leaves and fences in ray tracing, plants that sway in the shadows of Path Tracing Full.
+- Better use of video memory and fewer waits for shaders where RAM is short.
+- An F10 menu in 11 groups, with an optional look like the game's own menu.
+
+Water's own:
+
+- **Floor and wall reflections:** with Max Ray Tracing, grain in what satin surfaces mirror is evened out (`LARP_RR_RAW_CALM=0` goes back). The guides that Ray Reconstruction gets are as in Tequila again.
+- **Path Tracing Full: small things keep their shadow from twice as far**, on cards with 10 GB or more (`LARP_PT_SMALL_SHADOWS=0` goes back, `1` turns it on with any card).
+- **Smoother where video memory is full:** textures that Windows moved out of the card are no longer all fetched back at once (`LARP_PC_FETCH_BACK=1` goes back).
+- **Driving fast:** Tequila 1.0.0 lets only few textures load in a frame, and players of it had thousands waiting and very low FPS at high speed. Water leaves that limit off (`LARP_PC_TURN_SMOOTH=1` turns it on).
+- **The weather fix and the rain fix are off unless you turn them on.** The switches in the launcher did nothing in Native before: both fixes were always on there. If the weather stops changing, turn on **Dynamic weather fix** under Settings, Game, Fixes. Turn it off again if a story mission does not continue.
+- **Finer hair with DLSS:** thin, clear strands and no blur over them close up, as in Darner (by MochaMishu of LarpSandwich Native and TrustNo1 of Darner; brought to Tequila by Marc Mas). On by default. F10, Upscaling, **Finer hair** switches back to the game's own hair while you play. Not with FSR, XeSS or the game's own upscaler.
+- **Third-person field of view:** a slider from 70 to 120, in F10 and in the launcher, for Classic and Native. About 84 is the game's own view; higher is wider, lower is closer. Off unless you choose a value. Zoom still works, and cutscenes keep their own view. Wider costs some FPS.
+- **Max Ray Tracing** says in the menu what it needs when it cannot run.
+
+### Launcher
+
+- **Updates:** from this version on, the launcher tells you when there is a new version of Water. **Update & Restart** downloads it from Water's GitHub page, checks it, replaces Water's own files and starts again. Saves, settings, runtimes and mods stay. To get from an older version to this one, extract it over your folder once more.
+- **Report a problem:** the triangle at the top right makes a zip with the logs, the settings and what Water knows about the PC, and copies it as a file: paste it into a chat with Ctrl+V. Names, folders, mail and network addresses are taken out, saves and memory dumps never go in, and nothing is sent by itself. (After Tequila's report.)
+- **DLSS 5:** the styles have names now (Standard, Natural, Cinematic, Style 3), and there are more steps of resolution. **The default is 70%, not 100%.** If you played with 100% before, choose it again; other choices stay.
+
+### Classic engine (`engine\water.exe`)
+
+Third-person field of view, as above. The rest of the picture is as in 0.4.0. All of Tequila 1.0.0's changes are in Native only.
+
+### Tested
+
+Automatic tests, and a short play in Native on one PC (RTX 4050 Laptop 6 GB, 16 GB RAM). The grain on a marble wall is confirmed as nearly gone by the player who reported it (RTX 5060 Ti, an earlier test build). Not confirmed by a player yet: less grain on floors, shadows of small things and of plants with Path Tracing Full, RenoDX HDR, the ultrawide interface, and Classic in this version.
+
 ## 0.4.0 - Tequila 0.8.2, DLSS 5 options, Mod Manager and a new look
 
 Install into a new folder. In the new folder Native prepares its shaders again.

@@ -50,11 +50,13 @@ pub enum Target {
     Warmth,
     /// Request finer streaming levels under upscaling and at high speed.
     SharperTextures,
+    /// Strands of hair one drawn pixel wide with DLSS, and no blur over them close by.
+    FineHair,
     /// Independent DLSS 5 histories and the fraction of the model's colour change to keep.
     NrPasses,
     NrColorTone,
     /// Which of DLSS 5's models works, and how. Water's: they were F1's alone.
-    NrChoice(NrChoice),
+    NrMask,
     /// Where the radar lies on a picture wider than the interface: 0 in the interface's corner, 1 in the picture's.
     HudPlacement,
     /// How large the radar is: 0.5 to 1.5 of its usual size.
@@ -78,10 +80,14 @@ pub enum Target {
     /// (`larp_gpu::dlss::nr`, experimental): 0 off, 1 on.
     NeuralRendering,
     /// The size its model works at, each side as a part of the picture's
-    /// (`larp_gpu::dlss::nr::ask_scale`): 1, 0.75 or 0.5.
+    /// (`larp_gpu::dlss::nr::ask_scale`): 0.25 to 1 in steps of 0.05.
     NeuralRenderingScale,
     /// How DLSS 5's model works on the picture, each 0 to 1.
     NrLevel(NrLevel),
+    /// Which of DLSS 5's neural models (`DLSSNR.Hint.Render.Preset`): 0 to 3.
+    NrPreset,
+    /// Which look DLSS 5 applies (`DLSSNR.Style`): 0 standard, 1 natural, 2 cinematic, 3.
+    NrStyle,
     /// The pictures frame generation makes to each of the title's frames
     /// (`larp_gpu::dlssfg`): 0 none, 1 to 5.
     FrameGeneration,
@@ -91,10 +97,16 @@ pub enum Target {
     BeerRr,
     /// How bright the interface's white is on an HDR10 output, in nits.
     HdrPaperWhite,
+    /// Game HUD diffuse white, independent of the scene and the F10 overlay.
+    HdrUiNits,
+    /// Dword in the shared RenoDX calibration buffer.
+    Reno4(usize),
     /// Rain under roofs (`tequila-pc` `engine::rain`): 0 as the title has it, 1 kept out; not chosen: as the launcher says.
     RainFix,
     /// When warnings lie over the game: 0 never, 1 when they are due, 2 always.
     PerfAlerts,
+    /// How the F10 menu looks: Tequila's glass, or the game's own dark menu.
+    F10Style,
     /// How dense the panels' background is, as a part.
     PanelOpacity,
     /// The levels below the title's choice every streamed texture is asked
@@ -107,6 +119,8 @@ pub enum Target {
     FirstPerson,
     /// Horizontal field of view in whole degrees at 16:9. Default leaves the camera alone.
     FirstPersonFov,
+    /// The same for the camera behind the player, on foot and in vehicles.
+    ThirdPersonFov,
     /// One of the title's screen effects ([`ScreenEffect`]): 0 left out, 1 kept (the
     /// title's own look).
     ScreenEffect(ScreenEffect),
@@ -147,6 +161,8 @@ pub enum Target {
     /// A key of the program's own, by Windows' number for it (0: none), and which it is unless chosen.
     OverlayKey,
     FirstPersonKey,
+    /// The title's own 1P/3P button prompt: 0 as the title has it (none), 1 offered from the start on.
+    FirstPersonPrompt,
     /// Something of the PC program's own, around the title ([`Ours`]).
     Ours(Ours),
 }
@@ -156,6 +172,8 @@ pub enum Target {
 pub enum Ours {
     /// Session camera shortcut, independent of the saved camera mode.
     PadFirstPerson,
+    /// Windows Dolby Vision compatibility: 0 off, 1 on, 2 while Windows sends the screen Dolby Vision.
+    DolbyVision,
     CameraNotice,
     /// The card to draw with, by its place in the list of them (1 to 4).
     Adapter,
@@ -165,6 +183,8 @@ pub enum Ours {
     DarkTitle,
     /// The screen stays on, and the PC awake.
     KeepAwake,
+    /// Per-session switch in the F10 menu. Starts off.
+    AntiLag2,
     /// Paused and untouched for so many seconds, the game goes at a few frames a second (0: never).
     PauseIdle,
     /// The title's render and recording threads stand as high as its job threads.
@@ -201,6 +221,8 @@ pub enum Ours {
     PauseBars,
     /// The title's bars above and below its scenes.
     CutsceneBars,
+    /// Light from walls and floors is kept from more frames, and steadier (`render::renewed`): 0 the title's own way, 1 on.
+    SteadyLight,
     /// Threads that compile pipelines before play (0: all but two).
     PreloadWorkers,
     /// The light of the finished picture on a screen in HDR, times this.
@@ -223,14 +245,6 @@ pub enum NrLevel {
     Skin,
 }
 
-/// What else DLSS 5's model is told ([`Target::NrChoice`]). NVIDIA has no names for the presets and styles.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NrChoice {
-    Preset,
-    Style,
-    /// It finds out by itself where its effect belongs.
-    Mask,
-}
 
 impl NrLevel {
     /// The text of what it is if nothing is chosen.
@@ -256,6 +270,7 @@ impl Target {
             Target::Exposure => Some("0.0 EV"),
             Target::Warmth => Some("0%"),
             Target::SharperTextures => Some("off"),
+            Target::FineHair => Some("on"),
             Target::NrPasses => Some("1"),
             Target::NrColorTone => Some("100%"),
             Target::HudPlacement => Some("centered"),
@@ -264,10 +279,11 @@ impl Target {
             Target::DlssPreset => Some("m, k on RTX 20 and 30"),
             Target::RrPreset => Some("auto"),
             Target::NeuralRendering => Some("off"),
-            Target::NeuralRenderingScale => Some("100%"),
+            Target::NeuralRenderingScale => Some("70%"),
             Target::NrLevel(of) => Some(of.usual()),
-            Target::NrChoice(NrChoice::Mask) => Some("on"),
-            Target::NrChoice(_) => Some("0"),
+            Target::NrPreset => Some("0"),
+            Target::NrStyle => Some("standard"),
+            Target::NrMask => Some("on"),
             Target::Sharpener => Some("rcas"),
             Target::Reflex => Some("on"),
             Target::FrameWarp => Some("off"),
@@ -278,7 +294,7 @@ impl Target {
             Target::TextureDetail => Some("full"),
             Target::FullReflections => Some("off"),
             Target::FirstPerson => Some("off"),
-            Target::FirstPersonFov => Some("game"),
+            Target::FirstPersonFov | Target::ThirdPersonFov => Some("game"),
             Target::ScreenEffect(_) => Some("on"),
             Target::Darkening => Some("custom"),
             Target::Light(of) => Some(of.usual()),
@@ -291,10 +307,14 @@ impl Target {
             Target::OverlayMode => Some("launcher"),
             Target::OverlayKey => Some("f9"),
             Target::FirstPersonKey => Some("f7"),
+            Target::FirstPersonPrompt => Some("off"),
             Target::BeerRr => Some("off"),
             Target::HdrPaperWhite => Some("150"),
+            Target::HdrUiNits => Some("203"),
+            Target::Reno4(field) => Some(reno4_default(field)),
             Target::RainFix => Some("launcher"),
             Target::PerfAlerts => Some("auto"),
+            Target::F10Style => Some("tequila"),
             Target::PanelOpacity => Some("80%"),
             Target::Ours(ours) => Some(ours.usual()),
         }
@@ -314,6 +334,7 @@ impl Target {
             | Target::Exposure
             | Target::Warmth
             | Target::SharperTextures
+            | Target::FineHair
             | Target::NrPasses
             | Target::NrColorTone
             | Target::HudPlacement
@@ -329,13 +350,16 @@ impl Target {
             | Target::NeuralRendering
             | Target::NeuralRenderingScale
             | Target::NrLevel(_)
-            | Target::NrChoice(_)
+            | Target::NrPreset
+            | Target::NrStyle
+            | Target::NrMask
             | Target::FrameGeneration
             | Target::FrameGenerator
             | Target::TextureDetail
             | Target::FullReflections
             | Target::FirstPerson
             | Target::FirstPersonFov
+            | Target::ThirdPersonFov
             | Target::ScreenEffect(_)
             | Target::Darkening
             | Target::Light(_)
@@ -351,10 +375,14 @@ impl Target {
             | Target::OverlayMode
             | Target::OverlayKey
             | Target::FirstPersonKey
+            | Target::FirstPersonPrompt
             | Target::BeerRr
             | Target::HdrPaperWhite
+            | Target::HdrUiNits
+            | Target::Reno4(_)
             | Target::RainFix
             | Target::PerfAlerts
+            | Target::F10Style
             | Target::PanelOpacity
             | Target::Ours(_) => false,
         }
@@ -365,7 +393,8 @@ impl Ours {
     /// What it is if nothing is chosen.
     pub const fn usual(self) -> &'static str {
         match self {
-            Ours::PadFirstPerson => "off",
+            Self::DolbyVision | Self::SteadyLight => "off",
+            Ours::PadFirstPerson | Ours::AntiLag2 => "off",
             Ours::Adapter => "Windows' choice",
             Ours::DarkTitle => "auto",
             Ours::CameraNotice | Ours::RecordSide | Ours::KeepAwake | Ours::PauseBars | Ours::CutsceneBars => "on",
@@ -508,7 +537,8 @@ pub fn ui_plane(width: u32, height: u32) -> (u32, u32) {
 }
 
 /// The size a `LARP_RESOLUTION`-style text names, if it is one of the
-/// Resolution option's choices (case ignored, e.g. `2560x1600`).
+/// Resolution option's choices (case ignored, e.g. `2560x1600`) or a custom
+/// even size from 640x360 to 7680x4320.
 pub fn output_choice(text: &str) -> Option<(u32, u32)> {
     let def = SETTINGS
         .iter()
@@ -517,6 +547,17 @@ pub fn output_choice(text: &str) -> Option<(u32, u32)> {
         .iter()
         .find(|c| c.text.eq_ignore_ascii_case(text.trim()))
         .map(|c| size_of(c.value))
+        .or_else(|| custom_size(text))
+}
+
+/// A size of the player's own (`WxH`, case ignored): both sides even, from
+/// 640x360 to 7680x4320.
+fn custom_size(text: &str) -> Option<(u32, u32)> {
+    let (w, h) = text.trim().split_once(['x', 'X'])?;
+    let side = |t: &str| t.bytes().all(|b| b.is_ascii_digit()).then(|| t.parse::<u32>().ok())?;
+    let (w, h) = (side(w)?, side(h)?);
+    let fits = (640..=7680).contains(&w) && (360..=4320).contains(&h);
+    (fits && w % 2 == 0 && h % 2 == 0).then_some((w, h))
 }
 
 /// When a changed value reaches the game.
@@ -677,6 +718,8 @@ const PANEL_OPACITIES: &[Choice] = &[
 ];
 /// `perf_alerts`, in the order the launcher and F10 offer them.
 const PERF_ALERTS: &[Choice] = &[c("auto", 1.0), c("always", 2.0), c("off", 0.0)];
+/// `f10_style`: how the F10 menu looks.
+const F10_STYLES: &[Choice] = &[c("tequila", 0.0), c("game", 1.0)];
 /// Nits for the title's HDR peak brightness.
 const HDR_PEAKS: &[Choice] = numbers![
     400, 500, 600, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900, 2000,
@@ -688,6 +731,9 @@ const HDR_LEVELS: &[Choice] = numbers![
 ];
 /// Nits for the interface's white on an HDR10 output (BT.2408 puts it at 203).
 const HDR_PAPER_WHITES: &[Choice] = numbers![80, 100, 120, 150, 180, 203, 250, 300, 400, 500];
+
+const fn reno4_choices(rows: &'static [Choice]) -> &'static [Choice] { rows }
+include!("../../../../crates/larp-game/src/reno4_rows.rs");
 
 const MIP_BIASES: &[Choice] = &[
     c("off", 0.0),
@@ -790,6 +836,20 @@ const NR_LEVELS: &[Choice] = &[
     c("35%", 0.35), c("40%", 0.40), c("45%", 0.45), c("50%", 0.50), c("55%", 0.55), c("60%", 0.60), c("65%", 0.65),
     c("70%", 0.70), c("75%", 0.75), c("80%", 0.80), c("85%", 0.85), c("90%", 0.90), c("95%", 0.95), c("100%", 1.00),
 ];
+/// The model's working size, each side as a part of the picture's.
+const NR_SCALES: &[Choice] = &[
+    c("25%", 0.25), c("30%", 0.30), c("35%", 0.35), c("40%", 0.40), c("45%", 0.45), c("50%", 0.50), c("55%", 0.55), c("60%", 0.60),
+    c("65%", 0.65), c("70%", 0.70), c("75%", 0.75), c("80%", 0.80), c("85%", 0.85), c("90%", 0.90), c("95%", 0.95), c("100%", 1.00),
+];
+/// What Neural Rendering's resolution is called at its three marks, as DLSS names its modes. The other steps have no name.
+pub fn nr_scale_name(text: &str) -> Option<&'static str> {
+    match text {
+        "70%" => Some("Quality"),
+        "60%" => Some("Balanced"),
+        "50%" => Some("Performance"),
+        _ => None,
+    }
+}
 const NR_SKIN: &[Choice] = &[
     c("auto", -1.0),
     c("0%", 0.00), c("5%", 0.05), c("10%", 0.10), c("15%", 0.15), c("20%", 0.20), c("25%", 0.25), c("30%", 0.30),
@@ -831,6 +891,13 @@ const fn ours(key: &'static str, label: &'static str, about: &'static str, what:
     Setting { key, page: Page::Picture, label, about, target: Target::Ours(what), choices, when, env }
 }
 
+/// F10 only. This follows the driver context and never goes into settings.ini.
+pub const ANTI_LAG2: Setting = ours(
+    "amd_anti_lag2", "AMD Anti-Lag 2",
+    "Experimental. Reduces input latency until you quit. Tested on RX6000 series.",
+    Ours::AntiLag2, SWITCH, When::Now, None,
+);
+
 /// Keys other programs that share the file keep there, which this one has nothing for: they stay as they are, and nobody is warned of them.
 /// (`bind_` and `macro_`: buttons of the pad.)
 pub fn anothers_key(key: &str) -> bool {
@@ -851,7 +918,7 @@ pub fn anothers_value(key: &str, value: &str) -> bool {
 }
 
 /// So many of [`SETTINGS`], the first ones, are Tequila's; those after them only this way to run the game has.
-pub const TEQUILAS: usize = 130;
+pub const TEQUILAS: usize = 156;
 
 /// Every option, in the order of the file and the menu. Left out of the
 /// title's graphics, advanced graphics and video parts: what the layer's
@@ -886,6 +953,7 @@ pub const SETTINGS: &[Setting] = &[
             c("3840x2400", size(3840, 2400)),
             c("3840x2160", size(3840, 2160)),
             c("3840x1600", size(3840, 1600)),
+            c("3840x1200", size(3840, 1200)),
             c("3840x1080", size(3840, 1080)),
             c("3440x1440", size(3440, 1440)),
             c("2880x1920", size(2880, 1920)),
@@ -980,13 +1048,43 @@ pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "hdr_paper_white",
         page: Page::Picture,
-        label: "HDR HUD brightness",
-        about: "Brightness of the HUD, the game's menus and the F9 and F10 overlays in HDR, in nits. The default is 150.",
+        label: "HDR paper white",
+        about: "White level for HDR overlays and the standard HDR10 HUD in nits. RenoDX has its own UI brightness setting.",
         target: Target::HdrPaperWhite,
         choices: HDR_PAPER_WHITES,
         when: When::Now,
         env: Some("LARP_HDR_PAPER_WHITE"),
     },
+    Setting {
+        key: "hdr_ui_nits",
+        page: Page::Picture,
+        label: "RenoDX UI brightness",
+        about: "Brightness of the game HUD and menus in RenoDX HDR, in nits. The default is 203. Scene brightness stays unchanged.",
+        target: Target::HdrUiNits,
+        choices: HDR_UI_NITS,
+        when: When::Now,
+        env: Some("LARP_HDR_UI_NITS"),
+    },
+    reno4_row(0),
+    reno4_row(1),
+    reno4_row(2),
+    reno4_row(12),
+    reno4_row(4),
+    reno4_row(5),
+    reno4_row(6),
+    reno4_row(7),
+    reno4_row(8),
+    reno4_row(9),
+    reno4_row(10),
+    reno4_row(11),
+    reno4_row(27),
+    reno4_row(31),
+    reno4_row(32),
+    reno4_row(33),
+    reno4_row(28),
+    reno4_row(29),
+    reno4_row(30),
+    reno4_row(14),
     Setting {
         key: "frame_rate",
         page: Page::Picture,
@@ -1106,9 +1204,9 @@ pub const SETTINGS: &[Setting] = &[
         key: "neural_rendering_scale",
         page: Page::Picture,
         label: "Neural Rendering resolution",
-        about: "Sets the model resolution. Lower settings reduce GPU work and fine detail. The display resolution stays the same.",
+        about: "Default 70% (Quality) looks close to 100% for just over half its GPU cost. For more speed: 60% (Balanced) or 50% (Performance).",
         target: Target::NeuralRenderingScale,
-        choices: &[c("100%", 1.0), c("75%", 0.75), c("50%", 0.5), c("25%", 0.25)],
+        choices: NR_SCALES,
         when: When::Now,
         env: None,
     },
@@ -1203,6 +1301,26 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
+        key: "nr_preset",
+        page: Page::Picture,
+        label: "NR Preset",
+        about: "DLSS 5 model preset (0 to 3). Unavailable presets fall back to the DLL default. Reloads the model.",
+        target: Target::NrPreset,
+        choices: &[c("0", 0.0), c("1", 1.0), c("2", 2.0), c("3", 3.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "nr_style",
+        page: Page::Picture,
+        label: "NR Style",
+        about: "DLSS 5 look: Standard (0), Natural (1), Cinematic (2) or Style 3 (3). Applies live.",
+        target: Target::NrStyle,
+        choices: &[c("standard", 0.0), c("natural", 1.0), c("cinematic", 2.0), c("3", 3.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "texture_detail",
         page: Page::Picture,
         label: "Texture detail",
@@ -1248,6 +1366,21 @@ pub const SETTINGS: &[Setting] = &[
         label: "First-person FOV",
         about: "Base horizontal field of view at 16:9. Zoom still works.",
         target: Target::FirstPersonFov,
+        choices: numbers![
+            70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
+            80, 81, 82, 83, 84, 85, 86, 87, 88, 89,
+            90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
+            100, 101, 102, 103, 104, 105, 106, 107, 108, 109,
+            110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120,
+        ],
+        when: When::Now,
+        env: None,
+    },    Setting {
+        key: "third_person_fov",
+        page: Page::Picture,
+        label: "Third-person FOV",
+        about: "Base horizontal field of view at 16:9, on foot and in vehicles. Zoom still works. Higher shows more and costs some FPS.",
+        target: Target::ThirdPersonFov,
         choices: numbers![
             70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
             80, 81, 82, 83, 84, 85, 86, 87, 88, 89,
@@ -1446,6 +1579,16 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
+        key: "hud_placement",
+        page: Page::Picture,
+        label: "HUD placement",
+        about: "Where the HUD, the menus and the HUD of the mini-games are on a picture wider than 16:9: in the 16:9 middle or at the screen's edges. Backgrounds, the map and fades fill the screen either way.",
+        target: Target::HudPlacement,
+        choices: &[c("centered", 0.0), c("screen edges", 1.0)],
+        when: When::Now,
+        env: Some("LARP_HUD_PLACEMENT"),
+    },
+    Setting {
         key: "panel_scale",
         page: Page::Picture,
         label: "Performance overlay size",
@@ -1474,6 +1617,16 @@ pub const SETTINGS: &[Setting] = &[
         choices: PERF_ALERTS,
         when: When::Now,
         env: None,
+    },
+    Setting {
+        key: "f10_style",
+        page: Page::Picture,
+        label: "F10 menu style",
+        about: "Tequila: translucent Liquid Glass menu (default). Game: dark monochrome style matching the game's own pause and settings menu. Applies at once.",
+        target: Target::F10Style,
+        choices: F10_STYLES,
+        when: When::Now,
+        env: Some("LARP_F10_STYLE"),
     },
     untested("desired_fps", "Desired frame rate", "A frame rate the title keeps beside the cap; no reader of it was found.", 0x49c, Kind::U32, &[c("30", 30.0), c("40", 40.0), c("60", 60.0)], When::Now),
     untested("directional_shadow_quality", "Sun shadow quality", "Quality of the sun's shadows.", 0x4a0, Kind::I32, QUALITY, When::Reset),
@@ -1621,16 +1774,6 @@ pub const SETTINGS: &[Setting] = &[
         choices: SWITCH,
         when: When::Start("AMD's library is loaded once, before the game begins"),
         env: Some("LARP_FSR4_INT8"),
-    },
-    Setting {
-        key: "hud_placement",
-        page: Page::Picture,
-        label: "HUD placement",
-        about: "Experimental: where the radar is on a picture wider than 16:9, beside the rest of the interface or at the screen's edge.",
-        target: Target::HudPlacement,
-        choices: &[c("centered", 0.0), c("screen edges", 1.0)],
-        when: When::Now,
-        env: Some("LARP_HUD_PLACEMENT"),
     },
     Setting {
         key: "hud_scale",
@@ -1820,31 +1963,11 @@ pub const SETTINGS: &[Setting] = &[
     },
     // Darner 91a50d0 (GPL-3.0-or-later).
     Setting {
-        key: "nr_preset",
-        page: Page::Picture,
-        label: "NR Preset",
-        about: "Which of NVIDIA's DLSS 5 models does the work. They have no names: try each in the same spot. Changing it reloads the model.",
-        target: Target::NrChoice(NrChoice::Preset),
-        choices: numbers!(0, 1, 2, 3),
-        when: When::Now,
-        env: None,
-    },
-    Setting {
-        key: "nr_style",
-        page: Page::Picture,
-        label: "NR Style",
-        about: "The look the DLSS 5 model gives the picture. They have no names: compare them standing still in a bright scene.",
-        target: Target::NrChoice(NrChoice::Style),
-        choices: numbers!(0, 1, 2, 3),
-        when: When::Now,
-        env: None,
-    },
-    Setting {
         key: "nr_mask",
         page: Page::Picture,
         label: "NR Automatic Mask",
         about: "DLSS 5 finds out by itself where its effect belongs. Turn it off if you see odd patches or edges that flicker.",
-        target: Target::NrChoice(NrChoice::Mask),
+        target: Target::NrMask,
         choices: &[c("off", 0.0), c("on", 1.0)],
         when: When::Now,
         env: None,
@@ -1870,6 +1993,16 @@ pub const SETTINGS: &[Setting] = &[
             c("35%", 0.35), c("40%", 0.4), c("45%", 0.45), c("50%", 0.5), c("55%", 0.55), c("60%", 0.6), c("65%", 0.65),
             c("70%", 0.7), c("75%", 0.75), c("80%", 0.8), c("85%", 0.85), c("90%", 0.9), c("95%", 0.95), c("100%", 1.0),
         ],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "fine_hair",
+        page: Page::Picture,
+        label: "Finer hair",
+        about: "Thin, clear strands of hair with DLSS, without the blur over them close up. From Darner and LarpSandwich. Off: the game's own hair.",
+        target: Target::FineHair,
+        choices: SWITCH,
         when: When::Now,
         env: None,
     },
@@ -1984,6 +2117,16 @@ pub const SETTINGS: &[Setting] = &[
         when: When::Now,
         env: Some("LARP_FIRST_PERSON_KEY"),
     },
+    Setting {
+        key: "first_person_prompt",
+        page: Page::Picture,
+        label: "1P/3P button prompt",
+        about: "The game's own prompt switches first and third person. Next start.",
+        target: Target::FirstPersonPrompt,
+        choices: SWITCH,
+        when: When::Start("the title's prompt is put in at the start"),
+        env: Some("LARP_FIRST_PERSON_PROMPT"),
+    },
     // (Tequila has these two in its menu only, for as long as the game runs.)
     ours(
         "hdr_brightness_multiplier",
@@ -2034,6 +2177,15 @@ pub const SETTINGS: &[Setting] = &[
         ],
         When::Start("the title is told of the screen once"),
         Some("LARP_HDR_PEAK_NITS"),
+    ),
+    ours(
+        "dolby_vision",
+        "Windows Dolby Vision compatibility",
+        "With HDR on: leave out HDR10 metadata so Windows can process the picture as Dolby Vision. Auto: only when Windows sends Dolby Vision.",
+        Ours::DolbyVision,
+        &[c("off", 0.0), c("auto", 2.0), c("on", 1.0)],
+        When::Start("the window's HDR is set up as it was chosen at the start"),
+        Some("LARP_DOLBY_VISION"),
     ),
     ours(
         "adapter",
@@ -2219,6 +2371,15 @@ pub const SETTINGS: &[Setting] = &[
         Some("LARP_CUTSCENE_BARS"),
     ),
     ours(
+        "steady_indirect_light",
+        "Steady indirect light",
+        "Keeps light reflected from walls and floors steady, so soft spots and dots do not flash with DLSS or while the camera turns. Turn it off if trees flicker, or if light or shade trails behind vehicles.",
+        Ours::SteadyLight,
+        SWITCH,
+        When::Start("the program for it is chosen before the pipelines are made"),
+        Some("LARP_STEADY_INDIRECT_LIGHT"),
+    ),
+    ours(
         "preload_workers",
         "Precompile workers",
         "How many threads compile shaders before the game starts. Auto: all of the processor's but two.",
@@ -2281,7 +2442,7 @@ mod tests {
 
     /// The launcher's Aspect ratio of a size (`aspectGroup` in `controls.ts`), within 3 %.
     fn aspect_name(w: u32, h: u32) -> Option<&'static str> {
-        [("16:9", 16, 9), ("16:10", 16, 10), ("21:9", 21, 9), ("32:9", 32, 9), ("3:2", 3, 2), ("4:3", 4, 3)].into_iter().find_map(|(name, x, y)| {
+        [("16:9", 16, 9), ("16:10", 16, 10), ("21:9", 21, 9), ("32:10", 32, 10), ("32:9", 32, 9), ("3:2", 3, 2), ("4:3", 4, 3)].into_iter().find_map(|(name, x, y)| {
             let (a, b) = (w * y, h * x);
             (a.max(b) * 100 <= a.min(b) * 103).then_some(name)
         })
@@ -2392,7 +2553,7 @@ mod tests {
     #[test]
     fn tequilas_rows_come_first_and_are_the_truth() {
         // Its renderer reads these once, at the start; here they count at once, and say so.
-        let live = ["depth_of_field", "vignette", "dark_edges", "heat_haze"];
+        let live = ["depth_of_field", "vignette", "dark_edges", "heat_haze", "hud_placement"];
         // Which files are wanted (Frame Warp needs none here), and that it is changed at once.
         let said_otherwise = ["frame_generator", "frame_warp", "frame_warp_reach"];
         assert!(SETTINGS.len() > tequila::SETTINGS.len());

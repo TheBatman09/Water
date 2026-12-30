@@ -1,5 +1,15 @@
 # What Water leaves out, and why
 
+## 0.5.0
+
+- **Tequila 1.0.0 is in Native only.** The classic engine is another design. Left out as before: Tequila's launcher and updater, its version rollback, OptiScaler, the benchmark and its classic mode.
+- **Updates only from Water's own page, and only when you say so.** The updater is VODKA's, changed for Water's folders. Its second server is left out, because it has VODKA's releases. The launcher asks GitHub once at each start; nothing about you or your PC is sent but what every web request has.
+- **The grain of floors is evened out with neighbours, not darkened.** A limit on brightness would only have made it darker.
+- **Shadows of small things from farther away are only on with 10 GB or more.** They add objects to the ray-traced scene, which takes memory and time.
+- **Textures that Windows moved out are not all fetched back at once.** On a full 6 GB card that cost more than it gave.
+- **The shared limit for textures in a frame (`LARP_PC_TURN_SMOOTH`) is off.** It smooths quick turns of the camera, but with few frames per second textures pile up while driving fast.
+- **What was loaded ahead goes in Water's order where RAM is short:** guesses first. Programs that only compute stay, as in Tequila 1.0.0.
+
 ## 0.4.0
 
 - **What costs frames for a finer picture stays off.** Players of a test version of Tequila 0.8.2 had fewer frames. So 16x filtering inside programs, extra guides for Ray Reconstruction and sun shadows of full size at all times are there, but off.

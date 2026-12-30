@@ -171,6 +171,10 @@ dialog { color: var(--fg); }
 .titlebar h2 { flex: 1; color: var(--fg-muted); font-size: 14px; }
 /* The heading of Play says where you are. */
 .app-frame[data-tab="Play"] #topbar-title { visibility: hidden; }
+.report-btn { display: grid; place-items: center; width: 34px; height: 28px; margin-inline-end: 8px; border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent); border-radius: 9px; background: color-mix(in srgb, var(--warn) 9%, transparent); color: var(--warn); }
+.report-btn svg { width: 16px; height: 16px; }
+.report-btn:hover:enabled { background: color-mix(in srgb, var(--warn) 20%, transparent); }
+.report-btn:disabled { opacity: .5; }
 .win-controls { display: flex; align-self: stretch; }
 .win-btn { display: grid; place-items: center; width: 46px; border: 0; background: none; color: var(--fg-muted); }
 .win-btn:hover { background: color-mix(in srgb, var(--surface) 80%, transparent); color: var(--fg); }
@@ -323,6 +327,7 @@ bdi.runtime-detail { display: block; }
 .notice { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 10px; background: color-mix(in srgb, var(--accent) 14%, var(--panel)); white-space: pre-line; }
 .notice.error, #crash-card { background: color-mix(in srgb, var(--danger) 15%, var(--panel)); }
 .notice-body { flex: 1 1 260px; min-width: 0; user-select: text; }
+.notice-body > .notice-actions { margin-top: 8px; }
 .notice-actions, .console-actions, .callout-actions, .version-actions, .update-banner-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .notice-close { margin-inline-start: auto; }
 .callout { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }

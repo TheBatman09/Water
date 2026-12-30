@@ -1,21 +1,24 @@
-# Water 0.4.0
+# Water 0.5.0
 
-Water is a custom port (fork) of VODKA 0.8.1 by skuza (its own page is offline now) for Windows, with selected fixes from VODKA 0.9.0 to 0.9.2 and from [Tequila](https://github.com/recompdev/tequila) 0.5.0 to 0.8.2. It is made for NVIDIA RTX cards from 6 GB to 12 GB and more. It is an unofficial community project and is not affiliated with Rockstar Games or Take-Two Interactive.
+Water is a custom port (fork) of VODKA 0.8.1 by skuza (its own page is offline now) for Windows, with selected fixes from VODKA 0.9.0 to 0.9.2 and from [Tequila](https://github.com/recompdev/tequila) 0.5.0 to 1.0.0. It is made for NVIDIA RTX cards from 6 GB to 12 GB and more. It is an unofficial community project and is not affiliated with Rockstar Games or Take-Two Interactive.
 
 > **License and credits (GPL-3.0-or-later)**
 > Water is free and open-source software licensed under the GNU General Public License v3.0 or later ([LICENSE](LICENSE)).
 > Its engine is a fork of **VODKA** by **skuza**, with work from **Tequila** by **recompdev** (Xmarc). See [ATTRIBUTION.md](ATTRIBUTION.md) for all upstream projects and contributors.
 > **No game files, copyrighted game assets, or proprietary NVIDIA/AMD/Intel/Microsoft runtime DLLs are distributed in this repository or its releases.**
 
-## What is new in 0.4.0
+## What is new in 0.5.0
 
-- **Native mode is now Tequila 0.8.2.** Fewer stutters, steadier video memory on small cards (6 GB cards may use up to 5.5 GB), a faster first load, and new button pictures.
-- **DLSS 5 (Neural Rendering) that stays on.** It no longer pauses too early on 6 GB cards, **Force on** never pauses it, and all of its own options are in the launcher: passes, style, strength, detail, local tone, skin detail, color, auto mask and preset. (Native only)
-- **XeSS frame generation** no longer waits for the screen's refresh, so G-Sync and FreeSync can follow it.
-- **Mod Manager:** install, switch, order and remove mods, with collections, updates and undo.
-- **A new launcher look** with live water behind it. It stands still while you play. **Settings → Launcher → Animations** turns it off.
-- **Fewer shader hitches in Native** where memory is short, and **tree quality** above the game's own level works.
-- **Experimental:** Path Tracing, and XeSS as the engine for multi frame generation (XeMFG). Both are off by default, and nobody has tested them in Water yet.
+- **Native mode is now Tequila 1.0.0.** Smoother changes of trees, objects and textures, HDR with RenoDX, a proper ultrawide interface, and a sorted F10 menu.
+- **Less grain in reflections** with Max Ray Tracing, and small things keep their shadow for longer with Path Tracing Full.
+- **Smoother where video memory is full:** textures are no longer all fetched back at once.
+- **The weather and rain fix switches work in Native now,** and both are off unless you turn them on.
+- **Finer hair with DLSS** in Native, as in Darner. F10, Upscaling switches it.
+- **Third-person field of view:** a slider next to the one for first person (**Settings → Game → Camera**, or F10). About 84 is the game's own view.
+- **Updates from the launcher:** from this version on, Water tells you about a new version and installs it with one click.
+- **Report a problem:** the triangle at the top right makes one file with all logs and settings, without personal data, ready to paste into a chat.
+- **DLSS 5** has names for its styles, more steps of resolution, and 70% as the default. Choose 100% for the old picture.
+- **Native makes its shaders again once** after the update.
 
 The full list is in [CHANGELOG.md](CHANGELOG.md). What was left out, and why, is in [DECISIONS.md](DECISIONS.md).
 
@@ -28,7 +31,7 @@ Turn on **Native mode** on the **Play** page, then press **Play**. The same swit
 - **Same saves and settings as classic.** Before the first Native start your saves are copied once to `saves-before-native`.
 - **If it cannot start, the classic mode starts instead.** The reason is in the log.
 - Before the game a window says that shaders are loading, for at most 75 seconds. **Play now** skips the wait, but you may see more stutters then.
-- **DLSS 5** has its own options under **Settings → Graphics → Experimental** while it is on. It costs many FPS. On 6 GB cards 75% resolution is lighter than 100%, and **Force on** can overfill the video memory, which stutters.
+- **DLSS 5** has its own options under **Settings → Graphics → Experimental** while it is on. It costs many FPS. On 6 GB cards 50% resolution is lighter than the usual 70%, and **Force on** can overfill the video memory, which stutters.
 - With the **Max FPS** preset, Native shows trees and objects in detail for twice as long as classic does.
 
 It was only played on one PC (RTX 4050 Laptop 6 GB, 16 GB RAM). Other cards may behave differently, so please report what you see.
@@ -75,14 +78,23 @@ AMD and Intel cards are not supported or tested, also not with the Native mode.
 
 ## Install
 
-1. Extract the whole `water-win64.zip` into a new folder. Do not extract it over an older version.
+1. Extract the whole `water-win64.zip` into a new folder. If you already have Water, see [Update from an older Water](#update-from-an-older-water).
 2. Run `Water.exe`. The first run asks for your game folder, shows the preset it picked, and lets you bring your saves.
 3. Water installs the runtime files that your card needs from their official sources. You can see and repair them under **Runtimes**.
 4. Choose **Prepare shaders**, or press **Play**. Shaders are made once after each engine update.
 
 ### Update from an older Water
 
-Install into a new folder. Bring your saves over with **Saves → Import from another install**, which makes a backup first. Do not copy the `cache` folder, and if you copy `water-config.json`, change the paths inside it when it has full ones.
+**From 0.3.0, 0.3.1 or 0.4.0:** you can extract the new version over the old one.
+
+1. Close the game and Water.
+2. Make a copy of your Water folder, so that you can go back.
+3. Extract the whole `water-win64.zip` over your Water folder and replace all files.
+4. Start `Water.exe`. The bottom left shows the new version number.
+
+Your saves, settings and runtime files stay. Native prepares its shaders again once.
+
+**From 0.2.0 or older, or from VODKA or Tequila:** install into a new folder, because old shader files can cause problems. Bring your saves over with **Saves → Import from another install**, which makes a backup first. Do not copy the `cache` folder, and if you copy `water-config.json`, change the paths inside it when it has full ones.
 
 ## Files in the release
 
@@ -92,12 +104,12 @@ Install into a new folder. Bring your saves over with **Saves → Import from an
 - `engine\shader-replace\` - the shader pack (212 files). It must match the engine, so do not mix it with another version.
 - `README.md`, `CHANGELOG.md`, `DECISIONS.md`, `ATTRIBUTION.md`, `LICENSE`, `licenses\`
 
-Automatic updates are off. Water never downloads or installs a VODKA or Tequila release over itself.
+**Updates:** when the launcher starts, it asks GitHub for the newest release of Water and tells you if there is one. Nothing is installed until you press **Update & Restart**. Then it downloads the release from this page, compares it with its SHA-256 checksum, and replaces only Water's own files. Saves, settings, runtimes and mods stay. If something goes wrong, the old files are put back. Water never installs a VODKA or Tequila release over itself.
 
 ## Repository layout
 
 - `engine-src\` - engine source tree (a fork of VODKA v0.8.1). Upstream documents inside it still use the VODKA name.
-- `engine-src\native\` - source of the Native mode, from Tequila v0.8.2, with workspaces of its own.
+- `engine-src\native\` - source of the Native mode, from Tequila v1.0.0, with workspaces of its own.
 - `launcher-src\` - launcher source tree. Its build also reads `crates\larp-game`, `native\crates\larp-modman` and `shaders\replace` beside it.
 
 ## Build from source

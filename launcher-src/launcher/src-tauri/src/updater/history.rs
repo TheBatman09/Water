@@ -2,22 +2,16 @@
 use super::*;
 use serde::de::DeserializeOwned;
 
-// v0.4.15 introduced the shared launcher/core build stamp.
-const FIRST_PAIRED_BUILD: &str = "0.4.15";
-
 pub(super) fn stable(tag: &str) -> Option<SemVer> {
     let version = parse_semver(tag)?;
     (tag == format!("v{}.{}.{}", version.major, version.minor, version.patch)).then_some(version)
 }
 
+/// No release qualifies: the ones listed there are VODKA's, whose numbers (from v0.4.15 on) say nothing about Water's. Until Water 0.5.0 they were only
+/// refused for being higher than its own.
 fn rollback_version(tag: &str) -> Result<SemVer> {
-    let version = stable(tag).context("Choose a stable release tag such as v0.6.2")?;
-    ensure!(
-        version >= parse_semver(FIRST_PAIRED_BUILD).unwrap()
-            && version < parse_semver(CURRENT_VERSION).context("Invalid launcher version")?,
-        "Choose an older Water release from v{FIRST_PAIRED_BUILD} onward"
-    );
-    Ok(version)
+    stable(tag).context("Choose a stable release tag such as v0.6.2")?;
+    bail!("Water has no older releases to go back to here. Get them from Water's own page")
 }
 
 pub(super) fn response_text(response: reqwest::blocking::Response, limit: u64) -> Result<String> {
@@ -34,13 +28,9 @@ pub(super) fn response_text(response: reqwest::blocking::Response, limit: u64) -
 fn fetch<T: DeserializeOwned>(source: Source, suffix: &str) -> Result<T> {
     let client = http_client(Duration::from_secs(20))?;
     let mut request = client.get(format!("{}{suffix}", source.api()));
-    if source == Source::GitHub {
-        request = request
-            .header("Accept", "application/vnd.github+json")
-            .header("X-GitHub-Api-Version", "2022-11-28");
-    } else {
-        request = request.header("Accept", "application/json");
-    }
+    request = request
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28");
     let name = source.name();
     let response = request
         .send()
@@ -125,11 +115,7 @@ pub(super) fn release(source: Source, tag: Option<&str>) -> Result<UpdateInfo> {
 
 pub(super) fn rollback(tag: &str) -> Result<UpdateInfo> {
     rollback_version(tag)?;
-    release(Source::GitHub, Some(tag)).or_else(|github| {
-        release(Source::Mirror, Some(tag)).map_err(|mirror| {
-            anyhow!("Could not verify {tag}. GitHub: {github:#}. Mirror: {mirror:#}")
-        })
-    })
+    release(Source::GitHub, Some(tag))
 }
 
 fn eligible(source: Source, releases: Vec<GitHubRelease>) -> Vec<UpdateInfo> {
@@ -145,11 +131,7 @@ fn eligible(source: Source, releases: Vec<GitHubRelease>) -> Vec<UpdateInfo> {
 }
 
 fn list(source: Source) -> Result<Vec<UpdateInfo>> {
-    let suffix = match source {
-        Source::GitHub => "?per_page=100",
-        Source::Mirror => "?limit=100",
-    };
-    Ok(eligible(source, fetch(source, suffix)?))
+    Ok(eligible(source, fetch(source, "?per_page=100")?))
 }
 
 pub fn previous_releases() -> Result<Vec<UpdateInfo>> {
@@ -193,7 +175,7 @@ pub(super) fn launcher_backup(bytes: &[u8]) -> bool {
 }
 
 pub(super) fn verify_pair(tag: &str, core: &[u8], launcher: &[u8]) -> Result<()> {
-    let version = rollback_version(tag)?;
+    let version = stable(tag).context("Expected a stable release")?;
     ensure!(
         build_stamp(core)? == build_stamp(launcher)?,
         "Launcher and runner builds do not match"
@@ -256,8 +238,10 @@ mod tests {
         ] {
             assert!(rollback_version(tag).is_err(), "{tag}");
         }
-        // VODKA's own releases are all newer than Water's first ones, so none qualifies.
-        assert!(rollback_version("v0.4.15").is_err());
+        // VODKA's own releases are not Water's, whatever their numbers.
+        for tag in ["v0.4.15", "v0.4.99", "v0.0.1"] {
+            assert!(rollback_version(tag).is_err(), "{tag}");
+        }
     }
 
     #[test]
@@ -282,20 +266,21 @@ mod tests {
     }
 
     #[test]
-    fn mirror_must_match_requested_tag_and_all_urls() {
-        let mirror = Source::Mirror;
+    fn a_release_must_match_the_requested_tag_and_all_urls() {
+        let source = Source::GitHub;
         let tag = "v0.5.0";
-        assert!(info(mirror, fixture(mirror, tag), Some(tag)).is_ok());
-        assert!(info(mirror, fixture(mirror, tag), Some("v0.5.1")).is_err());
-        let mut bad = fixture(mirror, tag);
-        bad.assets[1].browser_download_url = fixture(Source::GitHub, tag)
-            .assets
-            .remove(1)
-            .browser_download_url;
-        assert!(info(mirror, bad, Some(tag)).is_err());
-        let mut dup = fixture(mirror, tag);
-        dup.assets.push(fixture(mirror, tag).assets.remove(0));
-        assert!(info(mirror, dup, Some(tag)).is_err());
+        assert!(info(source, fixture(source, tag), Some(tag)).is_ok());
+        assert!(info(source, fixture(source, tag), Some("v0.5.1")).is_err());
+        let vodka = |url: &str| url.replace(REPO, "skuza-oss/vodka");
+        let mut bad = fixture(source, tag);
+        bad.assets[1].browser_download_url = vodka(&bad.assets[1].browser_download_url);
+        assert!(info(source, bad, Some(tag)).is_err(), "a file of VODKA's");
+        let mut bad = fixture(source, tag);
+        bad.html_url = vodka(&bad.html_url);
+        assert!(info(source, bad, Some(tag)).is_err(), "a release of VODKA's");
+        let mut dup = fixture(source, tag);
+        dup.assets.push(fixture(source, tag).assets.remove(0));
+        assert!(info(source, dup, Some(tag)).is_err());
     }
 
     #[test]
@@ -308,8 +293,9 @@ mod tests {
         for word in [0xfeef04bdu32, 0x10000, 5, 0, 5, 0] {
             exe.extend(word.to_le_bytes());
         }
-        // A matching pair from a VODKA release is refused as well.
-        assert!(verify_pair("v0.5.0", core, &exe).is_err());
+        assert!(verify_pair("v0.5.0", core, &exe).is_ok());
+        assert!(verify_pair("v0.5.1", core, &exe).is_err() && verify_pair("v0.5.0-rc.1", core, &exe).is_err());
+        assert!(verify_pair("v0.5.0", b"MZ...VODKA-BUILD-ID:123456789abd-20261212000000;", &exe).is_err());
         assert!(build_stamp(b"MZ...VODKA-BUILD-ID:dev;").is_err());
     }
 
@@ -318,7 +304,7 @@ mod tests {
         for nullable in [false, true] {
             let mut json = serde_json::json!({
                 "tag_name":"v0.5.0", "draft":false, "prerelease":false,
-                "html_url":"https://github.com/skuza-oss/vodka/releases/tag/v0.5.0"
+                "html_url":"https://github.com/WaterFB/Water/releases/tag/v0.5.0"
             });
             if nullable {
                 json["name"] = serde_json::Value::Null;
@@ -329,21 +315,6 @@ mod tests {
             let result = info(Source::GitHub, release, None).unwrap();
             assert_eq!(result.release_name, "v0.5.0");
             assert_eq!(result.notes, "");
-        }
-    }
-
-    #[test]
-    #[ignore = "Live read-only request to both release hosts"]
-    fn official_history_and_mirror_tags_are_usable() {
-        for source in [Source::GitHub, Source::Mirror] {
-            let history = list(source).unwrap();
-            let first = history.first().expect("no eligible versions");
-            let tag = format!("v{}", first.latest_version);
-            let exact = release(source, Some(&tag)).unwrap();
-            assert_eq!(first.asset_url, exact.asset_url);
-            assert_eq!(first.checksums_url, exact.checksums_url);
-            assert_eq!(first.asset_size, exact.asset_size);
-            println!("{source:?}: {} releases through {tag}", history.len());
         }
     }
 }

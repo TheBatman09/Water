@@ -127,7 +127,7 @@ test('the pool split, override rounding and render scales use integer MiB', () =
   assert.equal(cost({ cardBudget: 10240, keptMipsMb: 416 }, {}), 6141)
   assert.equal(cost({ cardBudget: 10240, streamBudget: 3972 }, {}), 6148)
   assert.equal(cost({}, { upscaler: 'off', scaling_mode: '1/1' }), 6450)
-  for (const [scale, delta] of [['100%', 420], ['75%', 350], ['50%', 300], ['25%', 270]]) {
+  for (const [scale, delta] of [['100%', 420], ['75%', 350], ['50%', 300], ['25%', 270], ['default', 420]]) {
     assert.equal(cost({}, { neural_rendering: 'on', neural_rendering_scale: scale }), 6150 + delta)
   }
   for (const upscaler of ['dlss', 'fsr', 'xess']) {

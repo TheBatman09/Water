@@ -8,6 +8,9 @@
 //! With work on more than one queue the report also says how long each of them worked and how long two did at once ([`beside`]), and with
 //! `LARP_PC_RENDER_TIMELINE=<folder>` the last lists before each report are written there, one a line: the queue, when it began and ended, and what
 //! was in it. (The timings across queues assume their timestamps can be compared directly; the clock does not calibrate individual queues.)
+//!
+//! Water: `LARP_PC_RENDER_SPIKES=1` (it starts the clock as well) has a line for each frame the card worked much longer on than usual, with the kinds of
+//! work that grew most ([`Spikes`]).
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -41,6 +44,22 @@ pub(crate) const TOPS: u64 = 8;
 /// What keeps the card awake ([`super::cardawake`]).
 const AWAKE: u64 = 9;
 
+/// The kind of the work of ours recorded from `at` ([`super::recorder`]'s lists of our own), so that the report says where each comes from
+/// instead of one line for all of them. Above every kind of [`super::recorder`]'s own numbers, as programs are.
+pub(crate) fn ours_kind(at: &std::panic::Location<'_>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (at.file(), at.line()).hash(&mut hasher);
+    hasher.finish() | 1 << 63
+}
+
+/// What the work of ours recorded from `at` is called: `of our own: render/pt/gpu.rs:812`.
+pub(crate) fn ours_name(at: &std::panic::Location<'_>) -> String {
+    let file = at.file().replace('\\', "/");
+    let short = file.rsplit_once("/src/").map_or(file.as_str(), |(_, rest)| rest);
+    format!("of our own: {short}:{}", at.line())
+}
+
 /// What those are called ([`super::trail`]).
 pub(super) fn called(kind: u64) -> &'static str {
     match kind {
@@ -56,6 +75,85 @@ pub(super) fn called(kind: u64) -> &'static str {
     }
 }
 
+/// So many frames after one began to be closed all of its lists have landed.
+const LATE: u64 = 8;
+/// So many frames say what is usual before one is held against it.
+const LEARNT: u32 = 90;
+/// A spike takes so much longer than usual, and at least so many milliseconds.
+const LONGER: f64 = 1.35;
+const FELT: f64 = 8.0;
+
+/// What the card worked on in a frame against what it usually does, by queue and kind, in milliseconds.
+#[derive(Default)]
+struct Spikes {
+    frames: VecDeque<(u64, HashMap<(usize, u64), (f64, u32)>)>,
+    usual: HashMap<(usize, u64), (f64, f64)>,
+    seen: u32,
+}
+
+/// A frame that took much longer: which, how long it and a usual one worked, and what grew: queue, kind, milliseconds and times, and what is usual.
+#[derive(Debug, PartialEq)]
+struct Spike {
+    frame: u64,
+    took: f64,
+    usual: f64,
+    grown: Vec<((usize, u64), (f64, u32), (f64, f64))>,
+}
+
+impl Spikes {
+    fn add(&mut self, frame: u64, of: (usize, u64), took: f64) {
+        let at = match self.frames.iter().rposition(|(f, _)| *f <= frame) {
+            Some(i) if self.frames[i].0 == frame => i,
+            Some(i) => {
+                self.frames.insert(i + 1, (frame, HashMap::new()));
+                i + 1
+            }
+            None => {
+                self.frames.push_front((frame, HashMap::new()));
+                0
+            }
+        };
+        let k = self.frames[at].1.entry(of).or_default();
+        *k = (k.0 + took, k.1 + 1);
+    }
+
+    /// The next frame all of whose work is known, if it is a spike.
+    fn next(&mut self, now: u64) -> Option<Spike> {
+        while let Some((frame, kinds)) = self.frames.pop_front_if(|(f, _)| *f + LATE <= now) {
+            // (The graphics queue's work is what a frame waits for. The others' runs beside it.)
+            let sum = |all: &mut dyn Iterator<Item = (usize, f64)>| all.filter(|(queue, _)| *queue == 0).map(|(_, ms)| ms).sum::<f64>();
+            let took = sum(&mut kinds.iter().map(|(k, v)| (k.0, v.0)));
+            let usual = sum(&mut self.usual.iter().map(|(k, v)| (k.0, v.0)));
+            let spike = self.seen >= LEARNT && took > LONGER * usual && took > usual + FELT;
+            let mut grown = Vec::new();
+            if spike {
+                grown.extend(kinds.iter().map(|(&k, &v)| (k, v, self.usual.get(&k).copied().unwrap_or_default())));
+                grown.sort_by(|a, b| (b.1.0 - b.2.0).total_cmp(&(a.1.0 - a.2.0)));
+            }
+            // (A spike hardly changes what is usual.)
+            let part = if spike { 0.005 } else if self.seen < LEARNT { 0.1 } else { 0.03 };
+            for k in kinds.keys() {
+                self.usual.entry(*k).or_default();
+            }
+            self.usual.retain(|k, u| {
+                let (ms, times) = kinds.get(k).copied().unwrap_or_default();
+                *u = (u.0 + (ms - u.0) * part, u.1 + (f64::from(times) - u.1) * part);
+                u.0 > 1e-4
+            });
+            self.seen = self.seen.saturating_add(1);
+            if spike {
+                return Some(Spike { frame, took, usual, grown });
+            }
+        }
+        None
+    }
+}
+
+fn spikes_wanted() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| super::dlss_inputs::asked("LARP_PC_RENDER_SPIKES"))
+}
+
 pub(crate) struct Clock {
     heap: ID3D12QueryHeap,
     answers: ID3D12Resource,
@@ -69,6 +167,9 @@ pub(crate) struct Clock {
     called: Mutex<HashMap<usize, u64>>,
     /// Where timelines go, how many there are, and the lists of the next one.
     lined: Option<(PathBuf, Mutex<(u32, VecDeque<Lined>)>)>,
+    /// For [`Spikes`]: in which frame each list was closed, by its number.
+    closed: Mutex<HashMap<usize, u64>>,
+    spikes: Option<Mutex<Spikes>>,
 }
 
 /// Since the last report.
@@ -222,7 +323,7 @@ impl Clock {
             let (heap, answers) = (marks.ok_or("no timestamps")?, answers.ok_or("no room for timestamps")?);
             let mut seen = std::ptr::null_mut();
             answers.Map(0, None, Some(&mut seen)).map_err(err("timestamps for the processor"))?;
-            Ok(Clock { heap, answers, seen: seen as usize, rate, sums: Mutex::default(), names: Mutex::default(), called: Mutex::default(), lined: lined() })
+            Ok(Clock { heap, answers, seen: seen as usize, rate, sums: Mutex::default(), names: Mutex::default(), called: Mutex::default(), lined: lined(), closed: Mutex::default(), spikes: spikes_wanted().then(Mutex::default) })
         }
     }
 
@@ -244,6 +345,9 @@ impl Clock {
         }
         if self.lined.is_some() {
             lock(&self.called).insert(open.number, open.name);
+        }
+        if self.spikes.is_some() {
+            lock(&self.closed).insert(open.number, super::frames::now());
         }
         let first = (open.number * MARKS) as u32;
         let count = open.marks.len() as u32;
@@ -268,6 +372,12 @@ impl Clock {
             let k = s.kinds.entry((queue, kind)).or_default();
             k.0 += at[i + 1].saturating_sub(at[i]);
             k.1 += 1;
+        }
+        if let Some(spikes) = &self.spikes
+            && let Some(frame) = lock(&self.closed).remove(&number)
+        {
+            let mut spikes = lock(spikes);
+            marks.iter().enumerate().for_each(|(i, &kind)| spikes.add(frame, (queue, kind), at[i + 1].saturating_sub(at[i]) as f64 / self.rate));
         }
         let (from, to) = (at[0], at[marks.len()]);
         s.spans.push(Span { from, to, queue: which });
@@ -296,6 +406,16 @@ impl Clock {
 
     pub(crate) fn frame(&self) {
         lock(&self.sums).frames += 1;
+        let Some(spikes) = &self.spikes else { return };
+        let now = super::frames::now();
+        while let Some(spike) = { lock(spikes).next(now) } {
+            let names = lock(&self.names);
+            let grown: Vec<String> = spike.grown.iter().take(8).map(|((queue, kind), (ms, times), (usual, usually))| {
+                let beside = if *queue == 0 { "" } else { "beside it, " };
+                format!("{beside}{} {ms:.1} ms in {times} (usual {usual:.1} in {usually:.0})", names.get(kind).map_or("?", |n| n.as_str()))
+            }).collect();
+            tracing::info!("the card's spike: frame {} worked {:.1} ms, usual {:.1}; grown most: {}", spike.frame, spike.took, spike.usual, grown.join("; "));
+        }
     }
 
     /// The last lists, for a file: a line each, by their beginnings. Times in microseconds from the first one's.
@@ -392,7 +512,7 @@ pub(crate) fn wanted() -> u32 {
     static WANTED: OnceLock<u32> = OnceLock::new();
     let says = |name| std::env::var(name).ok();
     let any = |v: String| u32::from(!matches!(v.trim(), "" | "0"));
-    *WANTED.get_or_init(|| says("LARP_PC_RENDER_TIMES").and_then(|v| v.trim().parse().ok()).or_else(|| says("LARP_CARD_TIMES").map(any)).unwrap_or(0))
+    *WANTED.get_or_init(|| says("LARP_PC_RENDER_TIMES").and_then(|v| v.trim().parse().ok()).or_else(|| says("LARP_CARD_TIMES").map(any)).unwrap_or(0).max(spikes_wanted().into()))
 }
 
 /// `LARP_PC_RENDER_TIMELINE=<folder>`: see the module.
@@ -433,6 +553,36 @@ mod tests {
     use super::*;
     use windows::core::Interface;
 
+    #[test]
+    fn a_frame_that_takes_much_longer_says_what_grew() {
+        let mut s = Spikes::default();
+        let (drawn, built, beside) = ((0, 11), (0, STRUCTURES), (1, COPIES));
+        let frame = |s: &mut Spikes, n: u64, build: f64| {
+            // (In two lists, and those of the next frame may land before the last of this one.)
+            s.add(n + 1, drawn, 10.0);
+            s.add(n, drawn, 20.0);
+            s.add(n, built, build);
+            s.add(n, beside, 50.0);
+        };
+        let mut said = Vec::new();
+        for n in 1..=400 {
+            frame(&mut s, n, if n == 40 || n == 300 { 25.0 } else if n == 350 { 7.0 } else { 3.0 });
+            said.extend(std::iter::from_fn(|| s.next(n)));
+        }
+        // Not the one at the beginning, nor one that is hardly longer, and the other queue's work does not count.
+        assert_eq!(said.len(), 1, "{said:?}");
+        let one = &said[0];
+        assert_eq!((one.frame, one.took.round(), one.usual.round()), (300, 55.0, 33.0));
+        assert_eq!((one.grown[0].0, one.grown[0].1), (built, (25.0, 1)));
+        assert!((one.grown[0].2.0 - 3.0).abs() < 0.2, "{one:?}");
+        // What is no longer done is forgotten.
+        for n in 402..=2000 {
+            s.add(n, drawn, 30.0);
+            assert_eq!(s.next(n), None);
+        }
+        assert_eq!(s.usual.keys().copied().collect::<Vec<_>>(), [drawn]);
+    }
+
     /// Work of two queues at once counts for each of them, and once as work beside the other; a queue's own lists that overlap count once.
     #[test]
     fn work_beside_other_work_is_told_from_work_alone() {
@@ -440,6 +590,20 @@ mod tests {
         let spans = vec![span(0, 100, 200), span(0, 190, 300), span(1, 150, 160), span(2, 155, 220), span(0, 400, 500), span(1, 290, 420), span(3, 600, 700)];
         assert_eq!(beside(spans), ([300, 140, 65, 100, 0, 0, 0, 0], 70 + 10 + 20));
         assert_eq!(beside(Vec::new()), ([0; CARDS], 0));
+    }
+
+    /// Each place that records work of ours gets a kind of its own, named by its file under `src` and its line, and above every number the recorder
+    /// gives its own kinds (draws and dispatches of the title stay below `1 << 20`, the named kinds are 1 to 9).
+    #[test]
+    fn work_of_ours_is_named_by_where_it_is_recorded() {
+        let here = std::panic::Location::caller();
+        let there = std::panic::Location::caller();
+        assert_ne!(ours_kind(here), ours_kind(there), "two lines, two kinds");
+        assert_eq!(ours_kind(here), ours_kind(here));
+        assert!(ours_kind(here) >= 1 << 63 && ours_kind(there) >= 1 << 63);
+        let name = ours_name(here);
+        assert!(name.starts_with("of our own: render/clock.rs:"), "{name}");
+        assert_eq!(name, format!("of our own: render/clock.rs:{}", here.line()));
     }
 
     fn queue_totals(spans: &mut [Span]) -> [(u64, u64, u64); 2] {

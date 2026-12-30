@@ -360,7 +360,7 @@ test('Neural Rendering is opt-in on eligible native RTX GPUs with an upscaler an
     assert.equal(dim(rtx, { upscaler, neural_rendering: 'on' })('neural_rendering_scale'), true)
   }
   assert.deepEqual(segmentedTitleControls.neural_rendering.map(o => o.value), ['off', 'on', 'force on'])
-  assert.deepEqual(segmentedTitleControls.neural_rendering_scale.map(o => o.value), ['default', '75%', '50%', '25%'])
+  assert.deepEqual(segmentedTitleControls.neural_rendering_scale.map(o => o.value), ['100%', '85%', 'default', '60%', '50%', '25%'])
   const app = launcher(rtx, { neural_rendering: 'on' })
   app.saveTitleSetting('neural_rendering_scale', '25%')
   assert.deepEqual(app.batch, { neural_rendering_scale: '25%' })

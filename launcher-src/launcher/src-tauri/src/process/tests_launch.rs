@@ -54,6 +54,19 @@ fn native_is_off_by_default_and_plays_with_the_same_saves() {
     assert_eq!(env(Kind::Play, &cfg, "LARP_IMPULSE_TRIGGERS"), None);
     cfg.launch.xbox_triggers = false;
     assert_eq!(env(Kind::Play, &cfg, "LARP_IMPULSE_TRIGGERS").as_deref(), Some("0"));
+    // Native has these on unless it hears otherwise, so off is said as well. Classic hears nothing then, as before.
+    for (name, on) in [
+        ("LARP_WEATHER_FIX", (|cfg, on| cfg.launch.weather_fix = on) as fn(&mut Config, bool)),
+        ("LARP_RAIN_FIX", |cfg, on| cfg.launch.rain_fix = on),
+    ] {
+        assert_eq!(env(Kind::Play, &cfg, name).as_deref(), Some("0"), "{name}");
+        on(&mut cfg, true);
+        assert_eq!(env(Kind::Play, &cfg, name).as_deref(), Some("1"), "{name}");
+        on(&mut cfg, false);
+        cfg.launch.native = false;
+        assert_eq!(env(Kind::Play, &cfg, name), None, "{name}");
+        cfg.launch.native = true;
+    }
     for name in ["LARP_RDNA2_BENT_CONES", "LARP_RDNA2_NIGHT_SHADOWS"] {
         assert_eq!(env(Kind::Play, &cfg, name), None);
     }

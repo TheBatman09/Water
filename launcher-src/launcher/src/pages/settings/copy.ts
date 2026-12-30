@@ -162,7 +162,7 @@ export const settingCopy: Record<string, SettingCopy> = {
   },
   nr_style: {
     label: 'Neural Rendering style',
-    description: 'The look the model gives the picture. The styles have no names: compare them standing still.',
+    description: 'The look the model gives the picture. Natural stays closest to the game, Cinematic is the strongest.',
   },
   nr_intensity: {
     label: 'Neural Rendering strength',
@@ -301,6 +301,7 @@ export const settingCopy: Record<string, SettingCopy> = {
     description: 'Plays on foot and in vehicles from first person. F7 switches views in game.',
   },
   first_person_fov: { label: 'First-person field of view' },
+  third_person_fov: { label: 'Third-person field of view' },
   weatherFix: {
     label: 'Dynamic weather fix',
     description: 'Turn on if the weather stops changing. It can block a story mission, so turn it off if one does not continue.',

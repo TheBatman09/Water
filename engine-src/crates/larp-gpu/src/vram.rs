@@ -324,12 +324,8 @@ impl Model {
                 };
         }
         if nvidia && enabled && s.neural_rendering == "on" && !cfg!(target_os = "linux") {
-            let nr = match s.neural_rendering_scale.as_str() {
-                "25%" => 0.25,
-                "50%" => 0.5,
-                "75%" => 0.75,
-                _ => 1.0,
-            };
+            let part = s.neural_rendering_scale.strip_suffix('%').and_then(|n| n.parse::<f64>().ok());
+            let nr = part.filter(|n| (25.0..=100.0).contains(n)).map_or(1.0, |n| n / 100.0);
             c.neural = self.neural_base
                 + (self.neural_rate * (out / (self.output_pixels / 1e6)) * nr * nr).round() as i64;
         }

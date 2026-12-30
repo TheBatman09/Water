@@ -787,6 +787,8 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
       break
     }
     case 'copy-diagnostics':
+    case 'make-report':
+    case 'show-report':
     case 'report-issue':
     case 'jump-latest':
     case 'copy-logs':
@@ -897,6 +899,7 @@ function mountShell(): void {
       </aside>
       <header class="titlebar" ${drag}>
         <h2 id="topbar-title" ${drag}>${tx(navTab())}</h2>
+        <button type="button" class="report-btn" data-action="make-report" title="${tx('Report a problem')}" aria-label="${tx('Report a problem')}">${icons.report}</button>
         <div class="win-controls" role="group" aria-label="${tx('Window controls')}">
           <button type="button" class="win-btn" data-action="win-min" title="${tx('Minimize')}" aria-label="${tx('Minimize window')}">${icons.winMin}</button>
           <button type="button" class="win-btn" id="win-max-btn" data-action="win-max" title="${tx('Maximize')}" aria-label="${tx('Maximize window')}">${icons.winMax}</button>

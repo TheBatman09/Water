@@ -1,4 +1,5 @@
 //! A local, opt-in report. Never send logs, paths or settings in the issue URL.
+pub(crate) mod bundle;
 mod redact;
 #[cfg(test)]
 mod tests;

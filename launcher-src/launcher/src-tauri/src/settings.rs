@@ -40,10 +40,12 @@ pub static SETTINGS: std::sync::LazyLock<Vec<title::Setting>> = std::sync::LazyL
         c("0", 0.0), c("1", 1.0), c("2", 2.0), c("3", 3.0), c("4", 4.0), c("5", 5.0), c("6", 6.0), c("7", 7.0), c("8", 8.0), c("9", 9.0), c("10", 10.0),
     ];
     const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
+    // (A number still says which one: what an older Water saved.)
+    const STYLES: &[Choice] = &[c("standard", 0.0), c("natural", 1.0), c("cinematic", 2.0), c("3", 3.0)];
     let neural = |key, label, choices| Setting { key, page: Page::Picture, label, about: "", target: Target::NeuralRenderingScale, choices, when: When::Now, env: None };
     let details = [
         neural("nr_passes", "Neural Rendering passes", &NUMBERS[1..]),
-        neural("nr_style", "Neural Rendering style", &NUMBERS[..4]),
+        neural("nr_style", "Neural Rendering style", STYLES),
         neural("nr_intensity", "Neural Rendering strength", &LEVELS[1..]),
         neural("nr_structure", "Neural Rendering detail", &LEVELS[1..]),
         neural("nr_tone", "Neural Rendering local tone", &LEVELS[1..]),
@@ -54,6 +56,10 @@ pub static SETTINGS: std::sync::LazyLock<Vec<title::Setting>> = std::sync::LazyL
     ];
     let mut all = title::SETTINGS.to_vec();
     let at = all.iter().position(|s| s.key == "neural_rendering_scale").map_or(all.len(), |i| i + 1);
+    if let Some(scale) = all.iter_mut().find(|s| s.key == "neural_rendering_scale") {
+        // From 25% on, as Native has it.
+        scale.choices = &LEVELS[6..];
+    }
     all.splice(at..at, details);
     let at = all.iter().position(|s| s.key == "raw_reflections").map_or(all.len(), |i| i + 1);
     all.insert(at, PATH_TRACING);
@@ -83,7 +89,9 @@ fn launcher_settings() -> impl Iterator<Item = &'static title::Setting> {
 fn neural_default(key: &str) -> Option<&'static str> {
     Some(match key {
         "nr_passes" => "1",
-        "nr_style" | "nr_preset" => "0",
+        "nr_style" => "standard",
+        "nr_preset" => "0",
+        "neural_rendering_scale" => "70%",
         "nr_intensity" | "nr_structure" | "nr_color_tone" => "100%",
         "nr_tone" => "0%",
         "nr_skin" => "auto",
@@ -566,8 +574,13 @@ mod tests {
     }
 
     #[test]
-    fn first_person_fov_has_a_distinct_default_and_preserves_camera_mode() {
-        let key = "first_person_fov";
+    fn both_fovs_have_a_distinct_default_and_preserve_camera_mode() {
+        for key in ["first_person_fov", "third_person_fov"] {
+            fov_round_trips(key);
+        }
+    }
+
+    fn fov_round_trips(key: &str) {
         let def = definitions().into_iter().find(|d| d.key == key).unwrap();
         assert_eq!(def.choices, (70..=120).map(|v| v.to_string()).collect::<Vec<_>>());
         let change = |value: &str| Values::from([(key.into(), value.into())]);

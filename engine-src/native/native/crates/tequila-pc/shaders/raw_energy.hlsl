@@ -14,6 +14,10 @@ uint pack_title_rgb9e5(float3 color) {
     return m.r | (m.g << 9u) | (m.b << 18u) | exponent;
 }
 
+float3 unpack_rgb9e5(uint v) {
+    return float3(v & 511u, (v >> 9u) & 511u, (v >> 18u) & 511u) * exp2(float(v >> 27u) - 24.0);
+}
+
 cbuffer Set : register(b0) {
     uint width;
     uint height;
@@ -29,6 +33,8 @@ cbuffer Set : register(b0) {
     float rough_cutoff;
     /// So many of the 81 pixels around one at least face and shine as it does, or it keeps the engine's too (0: none do).
     uint min_alike;
+    /// Water's. So much of a grainy place on satin and rougher surfaces is what the pixels alike around it have on average (0: nothing).
+    float calm;
 };
 static const float max_rough_diff = 0.1;
 Texture2D<float4> samples : register(t0);
@@ -45,6 +51,7 @@ static const float3 LUMA = float3(0.2125, 0.7154, 0.0721);
 
 groupshared float2 tile_yr[1024];
 groupshared uint tile_n[1024];
+groupshared uint tile_rgb[1024];
 groupshared float w2_tile[576];
 groupshared float w1m_tile[256];
 groupshared uint tile_has_traced;
@@ -133,6 +140,7 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
             bool inside = coord.x >= 0 && coord.y >= 0 && coord.x < dims.x && coord.y < dims.y;
             float2 yr = float2(0.0, -1.0);
             uint npack = 0u;
+            uint light = 0u;
             if (inside) {
                 uint word = rays[half_rays ? (uint2(coord) >> 1) : uint2(coord)];
                 if (ox == 0u && oy == 0u) {
@@ -149,12 +157,14 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
                         }
                         uint3 b = uint3(saturate(mat.rgb) * 255.0 + 0.5);
                         yr = float2(dot(c, LUMA), mat.a);
+                        light = pack_title_rgb9e5(c);
                         npack = pack_n10(decode_normal(b.r | (b.g << 8) | (b.b << 16)));
                     }
                 }
             }
             tile_yr[ly * 32u + lx] = yr;
             tile_n[ly * 32u + lx] = npack;
+            tile_rgb[ly * 32u + lx] = light;
         }
     }
     GroupMemoryBarrierWithGroupSync();
@@ -240,6 +250,12 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
     int wr = 4;
     float sum_w2 = 0.0;
     float cnt_w2 = 0.0;
+    // Below 0.1 a surface is a mirror, and what is sharp in it is so in truth. From 0.2 on what it mirrors is spread wider than these pixels.
+    float satin = calm * smoothstep(0.1, 0.2, r0);
+    float near = 0.0;
+    float2 near_w = 0.0;
+    float2 near_y = 0.0;
+    float3 near_rgb = 0.0;
     for (int dy = -wr; dy <= wr; ++dy) {
         for (int dx = -wr; dx <= wr; ++dx) {
             float w2n = w2_tile[(uint(int(wy) + dy)) * 24u + (uint(int(wx) + dx))];
@@ -253,6 +269,16 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
                 continue;
             sum_w2 += w2n;
             cnt_w2 += 1.0;
+            [branch] if (satin > 0.0) {
+                uint at = ny * 32u + nx;
+                float g = exp(-0.125 * float(dx * dx + dy * dy));
+                float w1n = 1.0 / (1.0 + s1 * tile_yr[at].x);
+                float y = tile_yr[at].x * w1n * w2n;
+                near += g;
+                near_w += g * float2(w1n, w2n);
+                near_y += g * float2(y, y * y);
+                near_rgb += g * w1n * w2n * unpack_rgb9e5(tile_rgb[at]);
+            }
         }
     }
     // A small or thin thing (a door handle, a hinge, a screw) has too few pixels alike for Ray Reconstruction to gather what one raw ray each leaves
@@ -266,5 +292,14 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
     float w2_m = cnt_w2 > 0.0 ? (sum_w2 / cnt_w2) : w2_0;
     float factor = (w1_0 / w1_m) * (w2_0 / w2_m) * out_mul;
     float3 weighted = select(isfinite(own_rgb), max(own_rgb, 0.0), 0.0);
-    store_sample(dtid.xy, weighted * factor);
+    weighted *= factor;
+    // One ray a pixel meets a bright window or misses it. Along the edge of what a satin floor mirrors that is a grain of white and black, and Ray
+    // Reconstruction keeps it. How much light there is does not change: it is the same weighing, of all these pixels in place of one.
+    if (satin > 0.0 && near > 0.0 && near_y.x > 0.0) {
+        float mean = near_y.x / near;
+        float uneven = max(near_y.y / near - mean * mean, 0.0) / (mean * mean);
+        float3 around = near_rgb * near / (near_w.x * near_w.y) * out_mul;
+        weighted = lerp(weighted, around, satin * smoothstep(0.1, 0.5, uneven));
+    }
+    store_sample(dtid.xy, weighted);
 }

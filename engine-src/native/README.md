@@ -12,7 +12,7 @@ Both modes have the same data folder: one set of saves, one `settings.ini`. Befo
 
 ## Where it is from
 
-Tequila v0.8.2 (`dc9231d5`, by Marc Mas / Ememas07, recompdev, thefrizzynero, albiiced and others), whose Native version builds on Darner and Hustler (TrustNo1, CoinTosser) and LarpSandwich Native (MochaMishu). All GPL-3.0-or-later. The full list with authors is in [ATTRIBUTION.md](ATTRIBUTION.md), the license in [LICENSE](LICENSE). Tequila's launcher, updater and classic mode are not in here.
+Tequila v1.0.0 (`e5ae11a5`, by Marc Mas / Ememas07, recompdev, thefrizzynero, albiiced and others), whose Native version builds on Darner and Hustler (TrustNo1, CoinTosser) and LarpSandwich Native (MochaMishu). All GPL-3.0-or-later. The full list with authors is in [ATTRIBUTION.md](ATTRIBUTION.md), the license in [LICENSE](LICENSE). Tequila's launcher, updater and classic mode are not in here.
 
 Changed for Water:
 
@@ -23,14 +23,16 @@ Changed for Water:
 - Color filter and Beer RR of Water's `settings.ini` count here too, and the other way round (`settings/water.rs`).
 
 - From 12 GB of memory on 12,288 pipelines may stay (`render/pipelines.rs`, `roomier`); Tequila has 8,192 below 20 GB.
-- With little memory left, the driver's own files go back to Windows before pipelines that were made ahead do, those go only when it lasts, and before the world is there they are made again (`render/pipelines.rs`, `Thrift`; `LARP_PC_PSO_KEEP_AHEAD=0`: as in Tequila).
+- With little memory left, the driver's own files go back to Windows before pipelines that were made ahead do, those go only when it lasts, and before the world is there they are made again (`render/pipelines.rs`, `Thrift`; `LARP_PC_PSO_KEEP_AHEAD=0`: as in Tequila). What goes first are those that are only a guess: what earlier runs drew with and the compute programs stay as long as 512 MiB are free (`Made::is_likely`).
 - Pictures of XeSS frame generation go past the screen's refresh like those of DLSS and FSR, unless V-Sync is on (`render/screen.rs`, `Chain::out`; `LARP_XESS_ALLOW_TEARING=0`: they wait, as in Tequila), and the log says how evenly they came (`render/xefg.rs`, `Rhythm`).
 - The title may halve its sun shadow map as it does by itself (`LARP_CSM_NO_HALFRES=1`: not, as in Tequila).
 - Tree quality and tree imposters above the title's own level count, live, once the trees are mended (`engine/mod.rs` calls `trees_mended`, which nobody did; `LARP_TREES_ABOVE_RETAIL=1` was needed).
 - DLSS 5's preset, style and automatic mask are options of `settings.ini` as its levels are (`nr_preset`, `nr_style`, `nr_mask`), so the launcher and F10 have them beside F1; what an older `dlss5.ini` has goes over once (`panels/f1/neural.rs`, `LEVELS`).
 - Neural Rendering (DLSS 5) comes back after a pause only into room for what the model really took, and on a card of 6 GB it pauses later (`render/neural.rs`, `Took`, `RAISED`).
-- What costs the card work in every frame for a finer picture is off unless asked for: 16 texels for the samplers inside programs (`LARP_PC_STATIC_ANISO=1`), and Ray Reconstruction's guides for water, the card's ray distances and reflection motion (`LARP_RR_WATER=1`, `LARP_RR_GPU_DISTANCE=1`, `LARP_RR_SPECULAR_MOTION=1`). Players of v0.8.2-rc4 had fewer frames.
-- Buffer heaps are 4 MiB on cards of more than 8 GB, as up to Tequila 0.8.0, and 1 MiB below (`render/space.rs`, `heap_for`, `LARP_PC_SPACE_HEAP_MB`; tequila#264).
+- What costs the card work in every frame for a finer picture is off unless asked for: 16 texels for the samplers inside programs (`LARP_PC_STATIC_ANISO=1`). Players of v0.8.2-rc4 had fewer frames. (Ray Reconstruction's guides for water, the card's ray distances and reflection motion were off in Water 0.4.0, too, and are on again as in Tequila.)
+- While Path Tracing Full traces the sun, things come into the ray-traced scene from twice as far, or small ones lose their shadow some 20 m away (`engine/far_objects.rs`; on with 10 GiB of card memory, `LARP_PT_SMALL_SHADOWS=1` or `0`).
+- What Windows moved out of the card is not fetched back by moving all textures at once (`render/files_card.rs`, `fetches_back`, after Darner v2026.12.28.01; `LARP_PC_FETCH_BACK=1`: it is, as in Tequila).
+- With Max Ray Tracing, grain in what satin surfaces mirror is evened out with the pixels alike around it (`shaders/raw_energy.hlsl`; `LARP_RR_RAW_CALM=0` to `1`, 0.85).
 - `TEQUILA_TEST_WARP=1` runs the renderer's tests on Windows' software device (`render/testgpu.rs`).
 - A test guards that the card's memory is looked after by default (`render/limit.rs`).
 

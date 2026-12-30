@@ -541,11 +541,15 @@ fn build_for_adapter(
     if !launch.async_compute {
         child.env("LARP_ASYNC_COMPUTE", "0");
     }
+    let native = kind == Kind::Play && launch.native && !crate::platform::WRAPPED;
     if launch.weather_fix {
         child.env("LARP_WEATHER_FIX", "1");
+    } else if native {
+        // Native has both fixes on unless it hears that they are off.
+        child.env("LARP_WEATHER_FIX", "0");
     }
     // Both modes get the same data folder above: the saves and settings.ini are shared.
-    if kind == Kind::Play && launch.native && !crate::platform::WRAPPED {
+    if native {
         child.env("LARP_ENGINE", "native");
         // The Windows program does not know the console's `-skipToIIS`.
         if launch.skip_intro {
@@ -556,6 +560,8 @@ fn build_for_adapter(
     }
     if kind == Kind::Play && launch.rain_fix {
         child.env("LARP_RAIN_FIX", "1");
+    } else if native {
+        child.env("LARP_RAIN_FIX", "0");
     } else {
         child.env_remove("LARP_RAIN_FIX");
     }

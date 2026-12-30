@@ -64,6 +64,7 @@ static QUAD_MASK_BINDINGS: LazyLock<Bindings> = LazyLock::new(|| Bindings {
     root_srvs: Vec::new(),
     root_uavs: Vec::new(),
     system: false,
+    reno4: false,
     cbvs: Vec::new(),
     raw_srvs: Vec::new(),
     structures: Vec::new(),
@@ -130,6 +131,8 @@ pub struct Made {
     name: Name,
     /// The last turn ([`Pipelines::turn`]) in which a draw wanted it. 0: none did.
     last: AtomicU32,
+    /// Water's. More than a guess, though nobody may have drawn with it in this run ([`Self::is_likely`]).
+    likely: AtomicBool,
     /// Since when a thread makes it, by [`clock`]. 0: none does.
     since: AtomicU64,
 }
@@ -261,6 +264,13 @@ pub(crate) const KEPT: usize = 4096;
 /// No state is taken away, however many there are ([`all_stay`]).
 static ALL_STAY: AtomicBool = AtomicBool::new(false);
 
+/// `LARP_KEEP_GRAPHICS_PIPELINES=1`: keep all warmed graphics pipelines resident (never evict them mid-session),
+/// trading RAM for fewer cutscene and travel re-compile stalls on high-RAM PCs (64 GB+ recommended; off by default).
+pub(super) fn keep_graphics_asked() -> bool {
+    std::env::var("LARP_KEEP_GRAPHICS_PIPELINES")
+        .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes"))
+}
+
 /// Whether states nobody wants any more stay. Counts at once; one that went is made again when it is wanted.
 pub(crate) fn all_stay(on: bool) {
     ALL_STAY.store(on, Ordering::Relaxed);
@@ -335,6 +345,9 @@ pub(crate) const STAYS: u32 = 60;
 /// after a start those are not looked at for a while: they go back first ([`crate::system::trim::the_drivers`]). On 16 GB (12-28, Ryzen 5 7535HS, RTX
 /// 4050) less than 1 GiB was free in the menu, 3,584 states went, half a minute later the driver's files gave 1.4 GiB, and in the seven minutes after
 /// draws waited 1.6 s for 177 of what had gone: all but one of the 3,373 this PC ever drew with had been there. `LARP_PC_PSO_KEEP_AHEAD=0`: as before.
+///
+/// What goes first are the guesses ([`Made::is_likely`]). On the same PC (12-29) 889 MiB were free as a save loaded, and of 7,938 states all but [`KEPT`]
+/// went: every compute program and some 900 that earlier runs had drawn with among them. Draws waited 1.6 s for 122, the longest for compute (63 ms).
 #[derive(Default)]
 struct Thrift {
     /// So many turns in a row memory was short.
@@ -349,7 +362,7 @@ enum Step {
     Stay,
     /// The driver's files go back, and nothing else for now.
     Give,
-    /// Those nobody wanted yet go, down to [`KEPT`].
+    /// Those nobody wanted yet go: the guesses, and with less than [`Thrift::SCANT`] free the others too, down to [`KEPT`].
     Throw,
 }
 
@@ -379,6 +392,48 @@ impl Thrift {
 fn keep_ahead() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| super::dlss_inputs::says("LARP_PC_PSO_KEEP_AHEAD"))
+}
+
+/// How memory was ([`Pipelines::turn`]). While it is short no state goes on a PC with more than 20 GB: the driver does not give the memory of one back to
+/// Windows, and each that is wanted later comes from disk while a frame waits for it. (On a PC with 32 GB and other programs beside the game 6,924 of them
+/// went in one evening, and draws waited 5.4 seconds for those that were wanted again.) What does give memory back is to let go of the files the driver has
+/// mapped ([`crate::system::trim::pressed`]).
+#[derive(Default)]
+struct Shortage {
+    /// Less than [`ROOMY`] is free, and the files went back for that.
+    low: bool,
+    /// For the log: how often it began, and the least that was free.
+    times: u32,
+    least: Option<u64>,
+}
+
+impl Shortage {
+    /// With so much free (0: nobody knows): whether a shortage begins.
+    fn look(&mut self, free: u64) -> bool {
+        if free != 0 {
+            self.least = Some(self.least.map_or(free, |least| least.min(free)));
+        }
+        let begins = !self.low && (1..ROOMY).contains(&free);
+        self.low = begins || (self.low && free < ROOMY + (512 << 20));
+        self.times += u32::from(begins);
+        begins
+    }
+}
+
+/// `LARP_PC_SHORTAGE=0`: as before, all but [`KEPT`] of what nobody drew with goes as soon as less than half of [`ROOMY`] is free.
+fn all_stay_short() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    #[cfg(test)]
+    if tests::FREE.get().is_some() {
+        // (A test says how much is free, for a PC on which they go.)
+        return false;
+    }
+    *ON.get_or_init(|| super::dlss_inputs::says("LARP_PC_SHORTAGE") && kept_with(memory_here()) > KEPT)
+}
+
+/// `LARP_PC_KEEP_COMPUTE=0`: compute pipelines go like any other while memory is short, as before ([`Pipelines::compute_stays`]).
+pub(super) fn compute_stays_asked() -> bool {
+    super::dlss_inputs::says("LARP_PC_KEEP_COMPUTE")
 }
 
 /// One switch for the recorder's program cache and re-requests of known PSOs.
@@ -432,7 +487,6 @@ impl Made {
         }
     }
 
-    #[cfg(test)]
     pub(super) fn is_compute(&self) -> bool {
         self.recipe.as_ref().is_some_and(|r| r.programs.first.stage == Stage::Compute)
     }
@@ -536,7 +590,7 @@ impl Made {
 
     /// A pipeline there will be no state of.
     fn refused(why: String, name: Name) -> Self {
-        let made = Self::new(Arc::new(Plan { slot_entries: Vec::new(), system: None, stages: Vec::new(), dwords: 0 }), None, Rectangles::No, None, name);
+        let made = Self::new(Arc::new(Plan { slot_entries: Vec::new(), system: None, reno4: None, stages: Vec::new(), dwords: 0 }), None, Rectangles::No, None, name);
         made.finish(Err(why));
         made
     }
@@ -555,8 +609,15 @@ impl Made {
             recipe,
             name,
             last: AtomicU32::new(0),
+            likely: AtomicBool::new(false),
             since: AtomicU64::new(0),
         }
+    }
+
+    /// An earlier run drew with it, the engine has just created it, or it is a compute program: with little memory left it goes behind the mere guesses
+    /// ([`Pipelines::turn`]).
+    pub(super) fn is_likely(&self) {
+        self.likely.store(true, Ordering::Relaxed);
     }
 }
 
@@ -650,6 +711,10 @@ pub struct Pipelines {
     threads: Vec<JoinHandle<()>>,
     /// What was ever drawn with stays, however much that is; what goes was only made ahead ([`Self::drawn_stay`]).
     drawn: bool,
+    /// Warmed graphics pipelines stay resident and are never evicted mid-session ([`Self::keep_graphics`]).
+    keep_graphics: bool,
+    /// Compute pipelines stay while memory is short ([`Self::compute_stays`]).
+    compute_stays: bool,
     /// So many states stay ([`KEPT`]).
     most: usize,
     /// And so many with little memory left: [`KEPT`], but in tests.
@@ -657,6 +722,7 @@ pub struct Pipelines {
     thrift: Mutex<Thrift>,
     /// Went for want of memory before anybody drew with them, the likeliest last ([`Self::come_back`]).
     lost: Mutex<Vec<Arc<Made>>>,
+    shortage: Mutex<Shortage>,
 }
 
 struct Shared {
@@ -863,7 +929,7 @@ impl Pipelines {
         let threads = (0..threads).map(start).collect::<Result<Vec<_>, _>>()?;
         // The standalone compiler never installs a state in the live set.
         let drops = if !threads.is_empty() && super::dlss_inputs::says("LARP_PC_PSO_ASYNC_DROP") { PsoDrops::new(4) } else { None };
-        Ok(Self { drops, shared, threads, drawn: false, most: KEPT, least: KEPT, thrift: Mutex::default(), lost: Mutex::default() })
+        Ok(Self { drops, shared, threads, drawn: false, keep_graphics: false, compute_stays: false, most: KEPT, least: KEPT, thrift: Mutex::default(), lost: Mutex::default(), shortage: Mutex::default() })
     }
 
     /// From now on what counts as kept ([`Self::keep`]) has its other half with Windows, too; what `finished` does not know is made for that.
@@ -917,6 +983,19 @@ impl Pipelines {
         self
     }
 
+    /// Keeps all warmed graphics pipelines resident regardless of [`Self::most`] (opt-in via `LARP_KEEP_GRAPHICS_PIPELINES=1`).
+    pub(crate) fn keep_graphics(mut self, on: bool) -> Self {
+        self.keep_graphics = on;
+        self
+    }
+
+    /// While memory is short, compute pipelines stay and only the others go. A frame waits for a compute pipeline however long it takes, while a draw
+    /// is left out after a few milliseconds ([`super::programs::should_budget_wait`]). (On PCs with 16 GB frames waited 20 to 40 ms for each that had gone.)
+    pub(crate) fn compute_stays(mut self, on: bool) -> Self {
+        self.compute_stays = on;
+        self
+    }
+
     /// Keeps so many states instead of [`KEPT`].
     pub(crate) fn at_most(mut self, most: usize) -> Self {
         self.most = most;
@@ -925,6 +1004,10 @@ impl Pipelines {
 
     pub(crate) fn most(&self) -> usize {
         self.most
+    }
+
+    pub(super) fn has_hair_pair(&self) -> bool {
+        self.shared.pack.hair_pair()
     }
 
     /// The pipeline of description `of`, for a draw or dispatch that wants it now. `quad`: the form that leaves out pixels of each four by
@@ -1061,6 +1144,25 @@ impl Pipelines {
         self.shared.compiled.as_ref().map_or(0, Compiled::not_written)
     }
 
+    /// How memory was, for the log.
+    pub(super) fn shortage(&self) -> String {
+        let s = lock(&self.shortage);
+        format!("{} MiB of memory free, {} at the least, short {} times", memory_free() >> 20, s.least.unwrap_or(0) >> 20, s.times)
+    }
+
+    /// How many states may stay in this turn, `count` being there. Sees to it that memory goes back where it can when it gets short.
+    fn stay_now(&self, count: usize, free: u64, all_stay: bool) -> usize {
+        let mut s = lock(&self.shortage);
+        if s.look(free) {
+            crate::system::trim::pressed();
+            if s.times <= 20 {
+                tracing::info!("PC renderer: memory gets short, {} MiB are free: what is mapped of files goes back to Windows", free >> 20);
+            }
+        }
+        drop(s);
+        if !all_stay && count > KEPT.min(self.most) && (1..ROOMY / 2).contains(&free) { KEPT.min(self.most) } else { self.most }
+    }
+
     /// A draw is about to use the state of `made`: true if there is one, and then it stays for [`STAYS`] turns. If not, [`Self::get`] asks for it.
     pub(crate) fn want(&self, made: &Made) -> bool {
         made.want(self.shared.turn.load(Ordering::Relaxed))
@@ -1072,6 +1174,15 @@ impl Pipelines {
     /// # Safety
     /// Whoever wanted a state ([`Self::want`]) has it in a list, or is through with it, [`STAYS`] turns later.
     pub(crate) unsafe fn turn(&self, through: &dyn Fn(Instant) -> bool) -> u32 {
+        // SAFETY: the caller's.
+        unsafe { self.turn_with(through, memory_left(), all_stay_short()) }
+    }
+
+    /// [`Self::turn`] with so much memory free. `all_stay`: no state goes for that.
+    ///
+    /// # Safety
+    /// As for [`Self::turn`].
+    unsafe fn turn_with(&self, through: &dyn Fn(Instant) -> bool, free_now: u64, all_stay: bool) -> u32 {
         /// So many at a time: this goes on beside the game.
         const AT_A_TIME: usize = 256;
         let s = &*self.shared;
@@ -1087,21 +1198,35 @@ impl Pipelines {
             drop(free);
         }
         let count = lock(&s.there).len();
-        let least = self.least.min(self.most);
-        let free = memory_left();
-        let throws = if keep_ahead() {
+        let free = free_now;
+        let short = !all_stay && (1..ROOMY / 2).contains(&free);
+        // (Only while memory is short: with enough of it the limit is for all of them, as ever.)
+        let compute_stays = self.compute_stays && short;
+        let count = if compute_stays { lock(&s.there).iter().filter(|m| !m.is_compute()).count() } else { count };
+        let mut most = self.stay_now(count, free, all_stay);
+        // Water's way of it, on a PC where states do go for want of memory ([`Thrift`]).
+        let thrifty = keep_ahead() && !all_stay;
+        let mut least = self.least.min(self.most);
+        // Short, but not so short that all have to go: what is more than a guess stays.
+        let spares = thrifty && count > least && (Thrift::SCANT..ROOMY / 2).contains(&free);
+        if spares {
+            let stays = |m: &&Arc<Made>| {
+                !(compute_stays && m.is_compute()) && (m.likely.load(Ordering::Relaxed) || (self.drawn && m.last.load(Ordering::Relaxed) != 0))
+            };
+            least = least.max(lock(&s.there).iter().filter(stays).count()).min(self.most);
+        }
+        let mut throws = short && count > least;
+        if thrifty {
             let step = lock(&self.thrift).step(now, free, count > least, self.pending() == 0);
             if step == Step::Give {
                 let open = crate::system::trim::the_drivers();
                 tracing::info!("PC renderer: {} MiB of memory were free with {count} pipelines there: the driver's files ({} MiB of them open) go back first, now {} MiB are", free >> 20, open >> 20, memory_left() >> 20);
             }
-            step == Step::Throw
-        } else {
-            count > least && (1..ROOMY / 2).contains(&free)
-        };
-        let most = if throws { least } else { self.most };
-        if keep_ahead() && !throws && count < self.most {
-            self.come_back(free);
+            throws = step == Step::Throw;
+            most = if throws { least } else { self.most };
+            if !throws && count < self.most {
+                self.come_back(free);
+            }
         }
         if count <= most || now <= STAYS || ALL_STAY.load(Ordering::Relaxed) {
             return now;
@@ -1109,6 +1234,14 @@ impl Pipelines {
         // (Some more than need be, or every new one would bring the next look at all of them.)
         let over = (count - most + most / 16).min(AT_A_TIME);
         let until = now - STAYS;
+        /// For what nobody wanted: behind this come those that are more than a guess.
+        const LIKELY: usize = usize::MAX / 2;
+        // Which one a key is of.
+        let place = |last: u32, key: usize| match last {
+            0 if key > LIKELY => usize::MAX - key,
+            0 => LIKELY - key,
+            _ => key,
+        };
         let mut there = std::mem::take(&mut *lock(&s.there));
         let mut idle: Vec<(u32, usize)> = there
             .iter()
@@ -1117,24 +1250,33 @@ impl Pipelines {
                 let last = m.last.load(Ordering::Relaxed);
                 // Speculative preloads are appended after drawn.bin/often.bin; evict the
                 // highest-index unused entries first so startup-named gameplay PSOs stay resident.
-                let key = if last == 0 { usize::MAX - i } else { i };
+                let key = match (last, m.likely.load(Ordering::Relaxed)) {
+                    (0, true) => usize::MAX - i,
+                    (0, false) => LIKELY - i,
+                    _ => i,
+                };
                 (last, key)
             })
-            .filter(|&(last, _)| last <= until && (last == 0 || !self.drawn))
+            .filter(|&(last, key)| {
+                let compute = there[place(last, key)].is_compute();
+                last <= until && (last == 0 || !self.drawn) && !(throws && spares && last == 0 && key > LIKELY)
+                    && !(self.keep_graphics && !compute) && !(compute_stays && compute)
+            })
             .collect();
         let (mut went, states): (Vec<usize>, Vec<_>) = oldest(&mut idle, over)
             .iter()
             .filter_map(|&(last, key)| {
-                let i = if last == 0 { usize::MAX - key } else { key };
+                let i = place(last, key);
                 Some((i, there[i].take(until)?))
             })
             .unzip();
         went.sort_unstable();
         let went: Vec<_> = went.iter().rev().map(|&i| there.swap_remove(i)).collect();
         lock(&s.there).append(&mut there);
-        if throws && keep_ahead() {
+        if throws && thrifty {
             if lock(&self.lost).is_empty() {
-                tracing::info!("PC renderer: only {} MiB of memory are free: pipelines nothing was drawn with yet go, {} were there", free >> 20, count);
+                let which = if spares { "that are only a guess" } else { "nothing was drawn with yet" };
+                tracing::info!("PC renderer: only {} MiB of memory are free: pipelines {which} go, {count} were there, {least} stay", free >> 20);
             }
             // (The last ones there are the least likely, and went first.)
             lock(&self.lost).extend(went.into_iter().filter(|m| m.last.load(Ordering::Relaxed) == 0));
@@ -1919,6 +2061,11 @@ impl Programs {
         let shader = |stage, hash| {
             let program = match p.form {
                 0 => pack.program(hash, stage),
+                super::pack::FINE_HAIR if p.graphics.is_some() => match (hash, stage) {
+                    (super::pack::STRANDS, Stage::Vertex) | (super::pack::HAIR_BLUR, Stage::Pixel) =>
+                        pack.second(hash, stage, p.form).ok_or_else(|| "missing fine hair program".to_string())?,
+                    _ => pack.program(hash, stage),
+                },
                 // (Of a draw's programs only one is ours as a rule: the other is the title's in any case.)
                 super::pack::TITLES if p.graphics.is_some() => pack.second(hash, stage, super::pack::TITLES).unwrap_or_else(|| pack.program(hash, stage)),
                 form => pack.second(hash, stage, form).unwrap_or_else(|| Err(format!("no form {form} of {} program {hash:016x} in the pack", super::pack::name(stage)))),
@@ -1939,7 +2086,7 @@ impl Programs {
 
     fn alternate(&self, pack: &Pack, first: &Code, pixel: Option<&[u8]>) -> Option<Code> {
         let of = &self.first;
-        if self.usual && of.stage == Stage::Compute && pixel.is_none() && !super::parts::may_pair(Some(of.hash)) {
+        if self.usual && of.stage == Stage::Compute && !of.bindings.reno4 && pixel.is_none() && !super::parts::may_pair(Some(of.hash)) {
             pack.alternate(of.hash, of.stage, first)
         } else {
             None
@@ -2677,7 +2824,7 @@ pub(crate) mod tests {
     fn a_worker_cannot_claim_a_promoted_job_at_background_priority() {
         assert_eq!(worker_priority(true), THREAD_PRIORITY_BELOW_NORMAL);
         assert_eq!(worker_priority(false), THREAD_PRIORITY_ABOVE_NORMAL);
-        let made = Made::new(Arc::new(Plan { slot_entries: Vec::new(), system: None, stages: Vec::new(), dwords: 0 }), None, Rectangles::No, None, NAMELESS);
+        let made = Made::new(Arc::new(Plan { slot_entries: Vec::new(), system: None, reno4: None, stages: Vec::new(), dwords: 0 }), None, Rectangles::No, None, NAMELESS);
         made.asked.store(AHEAD, Ordering::Release);
         // The background worker has popped the job, but the draw raises it before begin().
         assert_eq!(made.asked.fetch_max(NOW, Ordering::AcqRel), AHEAD);
@@ -3066,6 +3213,19 @@ pub(crate) mod tests {
         assert!(ahead.iter().all(|m| m.state().is_some()) && lock(&pipelines.shared.queues).now.is_empty());
     }
 
+    /// Memory that gets short is told of once, and again only after there was enough for a while.
+    #[test]
+    fn a_shortage_begins_once_until_it_is_over() {
+        let mut s = Shortage::default();
+        assert!(!s.look(0) && !s.look(ROOMY));
+        assert!(s.look(ROOMY - 1));
+        // (Not again a little above the line, nor when it falls below it from there.)
+        assert!(!s.look(ROOMY + (100 << 20)) && !s.look(ROOMY / 4));
+        assert!(!s.look(ROOMY + (512 << 20)));
+        assert!(s.look(ROOMY / 2));
+        assert_eq!((s.times, s.least), (2, Some(ROOMY / 4)));
+    }
+
     #[test]
     fn a_pc_with_more_memory_keeps_more_of_them() {
         // Windows says a little less than there is.
@@ -3316,6 +3476,63 @@ pub(crate) mod tests {
         assert_eq!(all.each_ref().map(|m| m.state().is_some()), [true, true, true, false]);
     }
 
+    #[test]
+    fn keep_graphics_retains_warmed_graphics_and_still_evicts_compute() {
+        let Some(device) = device() else { return };
+        let depth_word = |stage| Data { words: vec![[1, 1, 0, 3]], ..Data::of(stage) }.written();
+        let (Some(vs), Some(cs)) = (compiled("vs_6_0", TRIANGLE), compiled("cs_6_0", "[numthreads(1,1,1)] void main() {}")) else { return };
+        let pack = Arc::new(pack(
+            "keep-graphics",
+            &[
+                (V_TRIANGLE, 1, 0, depth_word(VERTEX), vs),
+                (99, 3, 0, Data::of(super::super::bindings::tests::COMPUTE).written(), cs),
+            ],
+        ));
+        let pipelines = Pipelines::new(&device, pack, 1).unwrap().at_most(0).keep_graphics(true);
+        let gfx = [0, 1].map(|sample_mask| pipelines.prepare(&described(V_TRIANGLE, None, Graphics { sample_mask, ..depth_alone() }), false));
+        let compute = pipelines.prepare(&Pipeline::compute(99, 0), false);
+        assert!(gfx.iter().all(|m| m.wait(Duration::from_secs(20)).is_some()), "gfx failed: {:?}", gfx.iter().map(|m| m.failed()).collect::<Vec<_>>());
+        assert!(compute.wait(Duration::from_secs(20)).is_some(), "compute failed: {:?}", compute.failed());
+        counted(&pipelines, 3);
+        // SAFETY: nothing here has a state in a list.
+        let turns = |n: u32| (0..n).for_each(|_| _ = unsafe { pipelines.turn(&|_| true) });
+        turns(2 * STAYS);
+        assert!(gfx.iter().all(|m| m.state().is_some()), "warmed graphics pipelines stay resident even with last == 0");
+        assert!(compute.state().is_none(), "compute pipelines still follow normal eviction when idle");
+    }
+
+    /// Three that draw and two that compute, none ever wanted, with room for one: which are there after a while with so much memory free.
+    fn left_with(name: &str, compute_stays: bool, free: u64) -> Option<(usize, usize)> {
+        let device = device()?;
+        let depth_word = |stage| Data { words: vec![[1, 1, 0, 3]], ..Data::of(stage) }.written();
+        let (vs, cs) = (compiled("vs_6_0", TRIANGLE)?, compiled("cs_6_0", "[numthreads(1,1,1)] void main() {}")?);
+        let compute = || Data::of(super::super::bindings::tests::COMPUTE).written();
+        let pack = Arc::new(pack(name, &[(V_TRIANGLE, 1, 0, depth_word(VERTEX), vs), (98, 3, 0, compute(), cs.clone()), (99, 3, 0, compute(), cs)]));
+        let pipelines = Pipelines::new(&device, pack, 1).unwrap().at_most(1).compute_stays(compute_stays);
+        let draws = [0, 1, 2].map(|sample_mask| pipelines.prepare(&described(V_TRIANGLE, None, Graphics { sample_mask, ..depth_alone() }), false));
+        let computes = [98, 99].map(|hash| pipelines.prepare(&Pipeline::compute(hash, 0), false));
+        assert!(draws.iter().chain(&computes).all(|m| m.wait(Duration::from_secs(20)).is_some()));
+        counted(&pipelines, 5);
+        // SAFETY: nothing here has a state in a list.
+        (0..3 * STAYS).for_each(|_| _ = unsafe { pipelines.turn_with(&|_| true, free, false) });
+        let there = |of: &[Arc<Made>]| of.iter().filter(|m| m.state().is_some()).count();
+        Some((there(&draws), there(&computes)))
+    }
+
+    #[test]
+    fn compute_stays_while_memory_is_short() {
+        let Some(left) = left_with("compute-short", true, 512 << 20) else { return };
+        assert_eq!(left, (1, 2), "a frame cannot do without a compute pipeline, so those stay beside the one there is room for");
+    }
+
+    #[test]
+    fn compute_goes_as_before_with_the_switch_off_or_memory_enough() {
+        let Some(off) = left_with("compute-off", false, 512 << 20) else { return };
+        assert_eq!(off.0 + off.1, 1, "LARP_PC_KEEP_COMPUTE=0: {off:?}");
+        let enough = left_with("compute-enough", true, 8 << 30).unwrap();
+        assert_eq!(enough.0 + enough.1, 1, "the limit of a PC with memory free is what it was: {enough:?}");
+    }
+
     thread_local! {
         /// So much memory is free on this thread, whatever Windows says.
         pub(super) static FREE: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
@@ -3380,6 +3597,41 @@ pub(crate) mod tests {
         counted(&pipelines, 6);
         turns(3);
         assert_eq!((there(), pipelines.stats().made, lock(&pipelines.lost).len()), (vec![1; 6], 10, 0));
+        FREE.set(None);
+    }
+
+    #[test]
+    fn with_little_memory_left_the_guesses_go_and_the_likely_stay() {
+        let (Some(device), Some(pack)) = (device(), small_pack("guesses")) else { return };
+        let mut pipelines = Pipelines::new(&device, pack, 1).unwrap().at_most(12).drawn_stay(true);
+        pipelines.least = 2;
+        let all: Vec<_> = (0..8).map(|sample_mask| pipelines.prepare(&described(V_TRIANGLE, None, Graphics { sample_mask, ..depth_alone() }), false)).collect();
+        assert!(all.iter().all(|m| m.wait(Duration::from_secs(20)).is_some()));
+        counted(&pipelines, 8);
+        // The first three an earlier run drew with, and the last but one is a compute program behind some guesses.
+        [0, 1, 2, 6].iter().for_each(|&i: &usize| all[i].is_likely());
+        let there = || all.iter().map(|m| u32::from(m.state().is_some())).collect::<Vec<_>>();
+        // SAFETY: nothing here has a state in a list.
+        let turns = |n: u32| (0..n).for_each(|_| _ = unsafe { pipelines.turn(&|_| true) });
+        FREE.set(Some(3 * ROOMY));
+        turns(STAYS);
+        assert!(pipelines.want(&all[4]));
+        // Short as on 12-29: the guesses go, and nothing more however long it lasts. What was drawn with stays.
+        FREE.set(Some(889 * MIB));
+        turns(3 * Thrift::PATIENT);
+        assert_eq!(there(), [1, 1, 1, 0, 1, 0, 1, 0]);
+        // The least that stay are there, so the driver's files are left alone as well.
+        let gave = lock(&pipelines.thrift).gave;
+        turns(3 * Thrift::AGAIN);
+        assert_eq!((there(), lock(&pipelines.thrift).gave), (vec![1, 1, 1, 0, 1, 0, 1, 0], gave));
+        // Next to nothing is left: now the likely go too, but not what was drawn with.
+        FREE.set(Some(400 * MIB));
+        turns(3);
+        assert_eq!(there(), [1, 0, 0, 0, 1, 0, 0, 0]);
+        // With room for all again they come back.
+        FREE.set(Some(ROOMY));
+        turns(1);
+        assert!(all.iter().all(|m| m.wait(Duration::from_secs(20)).is_some()));
         FREE.set(None);
     }
 
@@ -4357,6 +4609,49 @@ pub(crate) mod tests {
         // SAFETY: plain creations.
         unsafe { D3D12CreateDevice(&factory().EnumWarpAdapter::<IDXGIAdapter1>().unwrap(), windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0, &mut made) }.unwrap();
         made.unwrap()
+    }
+
+    /// Pass the two-program make-pack output (or the complete pack) to check actual GPU pipeline creation.
+    #[test]
+    fn reno4_marked_pack_builds_both_lut_pipelines() {
+        let Some(path) = std::env::var_os("TEQUILA_RENO4_TEST_PACK") else {
+            eprintln!("Set TEQUILA_RENO4_TEST_PACK to run the optional LUT pipeline check");
+            return;
+        };
+        let device = chosen_device(false);
+        let pack = Arc::new(Pack::open(std::path::Path::new(&path)).unwrap());
+        let pipelines = Pipelines::new(&device, pack.clone(), 1).unwrap();
+        let mut marked = std::collections::HashSet::new();
+        let mut roots = 0usize;
+        for (hash, stage) in pack.programs().filter(|&(h, stage)| super::super::hdr_hooks::accepts(h, stage)) {
+            let program = pack.program(hash, stage).unwrap();
+            assert!(program.bindings.reno4, "unmarked {hash:016x} {stage:?}");
+            let stages = [(stage, &*program.bindings)];
+            let sig = rootsig::build(&stages, false).unwrap();
+            rootsig::tests::assert_agrees(&sig, &stages);
+            assert!(sig.plan.reno4.is_some(), "{hash:016x} {stage:?}");
+            // SAFETY: a root signature serialized by D3D12 for this exact stage.
+            let _gpu_root = unsafe { device.CreateRootSignature::<ID3D12RootSignature>(0, &sig.bytes) }.unwrap();
+            marked.insert(hash);
+            roots += 1;
+        }
+        println!("RenoDX.4 {} marked programs, {roots} native root signatures validated", marked.len());
+        if pack.programs().count() > 2 {
+            assert!(marked.len() >= 159, "expected the full RenoDX program set");
+            for hash in [0x6318_f669_e4f1_7d65, 0x7c64_9c42_2f62_08e4, 0xfd46_5200_3220_8bed] {
+                assert!(marked.contains(&hash), "required override {hash:016x} missing");
+            }
+        }
+        for hash in [0x9cf3_5ba0_2ea5_89f6, 0x56a4_ccd7_485c_a6c1] {
+            assert!(pack.program(hash, Stage::Compute).unwrap().bindings.reno4);
+            let of = Pipeline::compute(hash, 0);
+            let ahead = pipelines.prepare(&of, false);
+            let made = pipelines.get(&of, false);
+            assert!(Arc::ptr_eq(&ahead, &made));
+            assert!(made.plan.reno4.is_some(), "{hash:016x} {:?}", made.failed());
+            assert!(made.wait(Duration::from_secs(60)).is_some(), "{hash:016x} {:?}", made.failed());
+            println!("RenoDX LUT {hash:016x} D3D12 PSO ready, b13 space50 at {:?}", made.plan.reno4);
+        }
     }
 
     /// The pairs that do not fit as they are, given to D3D12 all the same: it takes none of them. So our own look at the values refuses

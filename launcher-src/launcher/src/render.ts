@@ -419,7 +419,7 @@ function formatSliderReadout(
     const slider = percentageSlider(def?.choices ?? [], val, def?.defaultDetail ?? '100%')
     return slider.text === 'auto' ? { ...slider, text: t('Auto') } : slider
   }
-  if (key === 'first_person_fov') {
+  if (key === 'first_person_fov' || key === 'third_person_fov') {
     return fovSlider(state.definitions.get(key)?.choices ?? [], val, t('Default'))
   }
   if (hdrSliderFields.includes(key)) {
@@ -540,7 +540,7 @@ function renderTitleSettingRow(def: Definition): string {
   let controlHtml = ''
   let cellClass = 'setting-control-cell'
 
-  if (!isRes && (def.key === 'upscaler_sharpening' || def.key === 'gamma' || def.key === 'first_person_fov' || hdrSliderFields.includes(def.key) || percentageKeys.has(def.key))) {
+  if (!isRes && (def.key === 'upscaler_sharpening' || def.key === 'gamma' || def.key === 'first_person_fov' || def.key === 'third_person_fov' || hdrSliderFields.includes(def.key) || percentageKeys.has(def.key))) {
     const sl = formatSliderReadout(def.key, current)
     controlHtml = `
       <div class="slider-control">

@@ -21,7 +21,8 @@ mod history;
 mod install;
 pub use history::previous_releases;
 
-pub const REPO: &str = "skuza-oss/vodka";
+/// Water's own releases, and no others: one of VODKA's or Tequila's must never land on top of Water.
+pub const REPO: &str = "WaterFB/Water";
 
 /// Read the release stamp without executing the configured runtime.
 pub(crate) fn installed_build_id(path: &Path) -> Option<String> {
@@ -39,35 +40,23 @@ pub(crate) fn installed_build_id(path: &Path) -> Option<String> {
     Some(std::str::from_utf8(stamp).ok()?.trim_end_matches(';').to_owned())
 }
 
-/// Where releases are published. GitHub is asked first; the mirror on
-/// git.gtahub.st (Forgejo, same release JSON shape) is used when GitHub
-/// cannot be reached or its download fails.
+/// Where releases are published. (Upstream asks a mirror as well. That one has VODKA's releases, so Water has none.)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     GitHub,
-    Mirror,
 }
 
 impl Source {
     fn name(self) -> &'static str {
-        match self {
-            Source::GitHub => "GitHub",
-            Source::Mirror => "git.gtahub.st",
-        }
+        "GitHub"
     }
 
-    fn api(self) -> &'static str {
-        match self {
-            Source::GitHub => "https://api.github.com/repos/skuza-oss/vodka/releases",
-            Source::Mirror => "https://git.gtahub.st/api/v1/repos/skuza/vodka/releases",
-        }
+    fn api(self) -> String {
+        format!("https://api.github.com/repos/{REPO}/releases")
     }
 
     fn page(self) -> String {
-        match self {
-            Source::GitHub => format!("https://github.com/{REPO}/releases"),
-            Source::Mirror => "https://git.gtahub.st/skuza/vodka/releases".to_owned(),
-        }
+        format!("https://github.com/{REPO}/releases")
     }
 }
 pub const ASSET_NAME: &str = "water-win64.zip";
@@ -89,7 +78,7 @@ pub struct UpdateInfo {
     pub asset_url: Option<String>,
     pub asset_size: Option<u64>,
     pub checksums_url: Option<String>,
-    /// Which release host this came from ("GitHub" or "git.gtahub.st").
+    /// Which release host this came from.
     pub source: String,
 }
 
@@ -270,39 +259,12 @@ fn release_source(url: &Url) -> Option<Source> {
         | "objects.githubusercontent.com"
         | "release-assets.githubusercontent.com"
         | "uploads.github.com" => Some(Source::GitHub),
-        "git.gtahub.st" => Some(Source::Mirror),
         _ => None,
     }
 }
 
-// Forgejo redirects each asset to a numbered attachment on lucia.st (#2490).
-// This host may serve the requested file, but cannot supply release metadata.
-fn mirror_attachment(url: &Url) -> Option<(&str, &str)> {
-    let path = url
-        .as_str()
-        .strip_prefix("https://lucia.st/git/skuza/vodka/")?;
-    let (tag, rest) = path.split_once('/')?;
-    let (id, name) = rest.split_once('/')?;
-    if let Some((base, pre)) = tag.split_once('-') {
-        history::stable(base)?;
-        let (channel, number) = pre.split_once('.')?;
-        if !matches!(channel, "beta" | "rc")
-            || number.is_empty()
-            || !number.bytes().all(|b| b.is_ascii_digit())
-        {
-            return None;
-        }
-    } else {
-        history::stable(tag)?;
-    }
-    (!id.is_empty()
-        && id.bytes().all(|b| b.is_ascii_digit())
-        && matches!(name, CHECKSUMS_NAME | ASSET_NAME))
-    .then_some((tag, name))
-}
-
 fn allowed_response_url(url: &Url) -> bool {
-    release_source(url).is_some() || mirror_attachment(url).is_some()
+    release_source(url).is_some()
 }
 
 fn allowed_redirect(previous: &[Url], next: &Url) -> bool {
@@ -310,13 +272,7 @@ fn allowed_redirect(previous: &[Url], next: &Url) -> bool {
     if previous.len() > 10 {
         return false;
     }
-    if let Some(source) = release_source(next) {
-        return previous.last().and_then(release_source) == Some(source);
-    }
-    let ([original], Some((tag, name))) = (previous, mirror_attachment(next)) else {
-        return false;
-    };
-    original.as_str() == format!("{}/download/{tag}/{name}", Source::Mirror.page())
+    release_source(next).is_some() && previous.last().is_some_and(|url| release_source(url).is_some())
 }
 
 fn http_client(timeout: Duration) -> Result<Client> {
@@ -362,25 +318,9 @@ fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(os)
 }
 
-/// Water does not self-update: it reports itself as current and never installs
-/// a Water launcher release over itself.
+/// The newest stable release on Water's page.
 pub fn check() -> Result<UpdateInfo> {
-    Ok(UpdateInfo {
-        current_version: CURRENT_VERSION.into(),
-        latest_version: CURRENT_VERSION.into(),
-        update_available: false,
-        release_name: String::new(),
-        release_url: String::new(),
-        notes: String::new(),
-        asset_url: None,
-        asset_size: None,
-        checksums_url: None,
-        source: "Water".into(),
-    })
-}
-
-fn check_source(source: Source) -> Result<UpdateInfo> {
-    history::release(source, None)
+    history::release(Source::GitHub, None)
 }
 
 fn emit_progress(app: &AppHandle, stage: &str, message: impl Into<String>, bytes: u64, total: Option<u64>) {
@@ -579,6 +519,52 @@ fn update_shader_name(name: &str) -> bool {
         )
 }
 
+/// Where a file of Water's archive goes. Water has the launcher at the top and the engine in `engine\\`; the updater works from the engine's folder,
+/// as upstream's archive has everything in one.
+#[derive(Debug, PartialEq, Eq)]
+enum Place {
+    /// Beside the engine, by this name ([`allowed_release_entry`]).
+    Engine(String),
+    /// Beside the launcher: texts and licenses.
+    Top(PathBuf),
+}
+
+/// The archive's layout: Water's, or (in the tests of the installer) all in one folder.
+fn water_layout(archive: &ZipArchive<File>) -> bool {
+    archive.file_names().any(|name| name == "engine/water.exe")
+}
+
+/// `None`: Water does not know the file, and it stays out.
+fn place(raw: &str) -> Result<Option<Place>> {
+    if raw == "Water.exe" {
+        return Ok(Some(Place::Engine("water-launcher.exe".into())));
+    }
+    if let Some(rest) = raw.strip_prefix("engine/") {
+        // Never leave a part of the engine out unsaid: it would not fit the rest.
+        ensure!(
+            allowed_release_entry(rest).is_some() && !matches!(rest, "water-launcher.exe" | "larp.exe"),
+            "Unsupported file {raw} in the update. Extract the complete release manually."
+        );
+        return Ok(Some(Place::Engine(rest.to_owned())));
+    }
+    let text = |name: &str| {
+        name.strip_suffix(".txt").is_some_and(|stem| {
+            !stem.is_empty() && !stem.ends_with('.') && stem.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+                && !reserved(stem)
+        })
+    };
+    let known = matches!(raw, "README.md" | "CHANGELOG.md" | "DECISIONS.md" | "ATTRIBUTION.md" | "LICENSE")
+        || raw.strip_prefix("licenses/").is_some_and(text);
+    Ok(known.then(|| Place::Top(raw.split('/').collect())))
+}
+
+/// Windows' own names of devices, which are no files whatever stands behind the dot.
+fn reserved(name: &str) -> bool {
+    let first = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    matches!(first.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || first.len() == 4 && (first.starts_with("COM") || first.starts_with("LPT")) && first.ends_with(|c: char| c.is_ascii_digit())
+}
+
 /// Relative path allowed to be extracted from a Water release archive.
 /// Never touches `data/`, `cache/`, runtime DLL folders, `water-config.json`, or game files.
 fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
@@ -601,7 +587,8 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
     match (first, second) {
         (
             "water.exe" | "larp.exe" | "water-launcher.exe" | "LICENSE" | "README.md"
-            | "CHANGELOG.md",
+            | "CHANGELOG.md" | "water-native.exe" | "ATTRIBUTION.md" | "ATTRIBUTION-native.md"
+            | "LICENSE.Tequila-GPL-3.0.txt",
             None,
         ) => Some(clean),
         ("linux", Some(file))
@@ -637,11 +624,13 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
 // the extraction allowlist silently discard a new kind of declaration.
 fn shader_inventory(file: File) -> Result<BTreeSet<PathBuf>> {
     let mut archive = ZipArchive::new(file)?;
+    let nested = water_layout(&archive);
     let mut names = BTreeSet::new();
     for i in 0..archive.len() {
         let member = archive.by_index_raw(i)?;
         let name = member.name().replace('\\', "/");
         let name = name.trim_start_matches("./");
+        let name = if nested { name.strip_prefix("engine/").unwrap_or("") } else { name };
         if member.is_dir() || !name.starts_with("shader-replace/") {
             continue;
         }
@@ -809,8 +798,9 @@ impl UpdateTarget<'_> {
         let dir = if self.rollback {
             install::rollback_root(self.base, self.current, self.selected)?
         } else {
+            let beside = self.current.with_file_name("engine").join("water.exe");
             let exe = if self.selected.as_os_str().is_empty() {
-                self.current
+                if beside.is_file() { &beside } else { self.current }
             } else {
                 ensure!(
                     self.selected.file_name().is_some_and(|name| {
@@ -827,6 +817,16 @@ impl UpdateTarget<'_> {
                 .to_owned()
         };
         Ok(dir.canonicalize()?)
+    }
+
+    /// Water's archive goes into Water's own folder: this launcher with `engine` beside it. An engine somewhere else is the player's to update.
+    fn fits(&self, root: &Path) -> Result<()> {
+        let own = self.current.with_file_name("engine").canonicalize();
+        ensure!(
+            own.is_ok_and(|own| own == root),
+            "The engine is not in the launcher's own folder. Download the release and extract it by hand."
+        );
+        Ok(())
     }
 
     fn apply(
@@ -854,50 +854,6 @@ impl UpdateTarget<'_> {
     }
 }
 
-/// Try the other host once, running the entire verification path again.
-/// Keep the selected tag even if a newer release appears during download.
-fn download_with_fallback<T>(
-    info: UpdateInfo,
-    mut download: impl FnMut(&UpdateInfo) -> Result<T>,
-) -> Result<(UpdateInfo, T)> {
-    match download(&info) {
-        Ok(package) => Ok((info, package)),
-        // GitHub answered the check but the download failed: take the same
-        // version from the mirror, verified against the mirror's checksums.
-        Err(github) if info.source == Source::GitHub.name() => {
-            let mirror = history::release(Source::Mirror, Some(&format!("v{}", info.latest_version))).map_err(|e| {
-                anyhow!("Download from GitHub failed ({github:#}); the mirror could not be reached either ({e:#})")
-            })?;
-            ensure!(
-                mirror.latest_version == info.latest_version,
-                "Download from GitHub failed ({github:#}); the mirror does not have v{} yet",
-                info.latest_version
-            );
-            let package = download(&mirror)
-                .with_context(|| format!("GitHub download failed ({github:#}), then mirror download failed"))?;
-            Ok((mirror, package))
-        }
-        // A rate-limited GitHub API can still leave release downloads
-        // available. Use GitHub's checksums and discard the mirror's size.
-        Err(mirror) if info.source == Source::Mirror.name() => {
-            let page = Source::GitHub.page();
-            let tag = format!("v{}", info.latest_version);
-            let github = UpdateInfo {
-                asset_url: Some(format!("{page}/download/{tag}/{ASSET_NAME}")),
-                asset_size: None,
-                checksums_url: Some(format!("{page}/download/{tag}/{CHECKSUMS_NAME}")),
-                release_url: format!("{page}/tag/{tag}"),
-                source: Source::GitHub.name().to_owned(),
-                ..info
-            };
-            let package = download(&github)
-                .with_context(|| format!("git.gtahub.st download failed ({mirror:#}), then GitHub download failed"))?;
-            Ok((github, package))
-        }
-        Err(error) => Err(error),
-    }
-}
-
 /// Resolve the selected tag again. Only the official release hosts determine what to install.
 pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, version: Option<&str>) -> Result<UpdateInfo> {
     let info = match version {
@@ -922,9 +878,12 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
         let temp = download_verified_zip(app, &client, info, &install_dir)?;
         let shaders = shader_inventory(temp.reopen()?)?;
         let archive = temp.reopen().context("Reopening downloaded update archive")?;
-        Ok((install::unpack(archive, version)?, shaders))
+        let package = install::unpack(archive, version)?;
+        package.verify(&format!("v{}", info.latest_version))?;
+        target.fits(&install_dir)?;
+        Ok((package, shaders))
     };
-    let (info, (package, shaders)) = download_with_fallback(info, download)?;
+    let (package, shaders) = download(&info)?;
 
     let transaction = begin_file_transaction()?;
     emit_progress(
@@ -953,65 +912,6 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
 
 #[cfg(test)]
 mod tests {
-    fn mirror_release() -> UpdateInfo {
-        let page = Source::Mirror.page();
-        UpdateInfo {
-            current_version: "0.7.6".into(),
-            latest_version: "0.7.7".into(),
-            update_available: true,
-            release_name: "v0.7.7".into(),
-            release_url: format!("{page}/tag/v0.7.7"),
-            notes: "notes".into(),
-            asset_url: Some(format!("{page}/download/v0.7.7/{ASSET_NAME}")),
-            asset_size: Some(1234),
-            checksums_url: Some(format!("{page}/download/v0.7.7/{CHECKSUMS_NAME}")),
-            source: Source::Mirror.name().into(),
-        }
-    }
-
-    #[test]
-    fn mirror_timeout_retries_same_tag_with_github_checksums() {
-        let mut attempts = Vec::new();
-        let (info, ()) = download_with_fallback(mirror_release(), |info| {
-            attempts.push(info.source.clone());
-            if attempts.len() == 1 {
-                return Err(std::io::Error::from(std::io::ErrorKind::TimedOut).into());
-            }
-            let base = "https://github.com/skuza-oss/vodka/releases/download/v0.7.7";
-            assert_eq!(info.asset_url, Some(format!("{base}/{ASSET_NAME}")));
-            assert_eq!(info.checksums_url, Some(format!("{base}/{CHECKSUMS_NAME}")));
-            assert!(allowed_update_url(info.asset_url.as_deref().unwrap()));
-            assert!(allowed_update_url(info.checksums_url.as_deref().unwrap()));
-            assert_eq!(info.asset_size, None);
-            Ok(())
-        })
-        .unwrap();
-        assert_eq!(attempts, ["git.gtahub.st", "GitHub"]);
-        assert_eq!(info.source, "GitHub");
-        assert_eq!(info.release_url, "https://github.com/skuza-oss/vodka/releases/tag/v0.7.7");
-        assert_eq!(info.latest_version, "0.7.7");
-        assert_eq!(info.notes, "notes");
-    }
-
-    #[test]
-    fn github_fallback_rejects_checksum_mismatch() {
-        let mut attempts = 0;
-        let error = download_with_fallback(mirror_release(), |info| {
-            attempts += 1;
-            if info.source == Source::Mirror.name() {
-                bail!("mirror archive timed out");
-            }
-            let sums = format!("{:x}  {ASSET_NAME}", Sha256::digest(b"github archive"));
-            let expected = parse_checksum(&sums, ASSET_NAME).unwrap();
-            verify_checksum(Sha256::new_with_prefix(b"mirror archive"), &expected)
-        })
-        .unwrap_err();
-        assert_eq!(attempts, 2);
-        let message = format!("{error:#}");
-        assert!(message.contains("mirror archive timed out"));
-        assert!(message.contains("SHA-256 mismatch"));
-    }
-
     #[test]
     fn retry_only_broken_download_connections_once() {
         use std::io::{Error, ErrorKind};
@@ -1728,16 +1628,15 @@ mod tests {
     #[test]
     fn allowed_github_hosts_rejects_untrusted_urls() {
         assert!(allowed_update_url(
-            "https://github.com/skuza-oss/vodka/releases/download/v0.2.0/water-win64.zip"
+            "https://github.com/WaterFB/Water/releases/download/v0.2.0/water-win64.zip"
         ));
         assert!(allowed_update_url(
             "https://objects.githubusercontent.com/abc/water-win64.zip"
         ));
-        assert!(!allowed_update_url("http://github.com/skuza-oss/vodka"));
-        assert!(allowed_update_url(
-            "https://git.gtahub.st/attachments/0b5a598c-ceb8-453a-b96b-795148bcf850"
-        ));
-        assert!(!allowed_update_url("https://git.gtahub.st.evil.example/x.zip"));
+        assert!(!allowed_update_url("http://github.com/WaterFB/Water"));
+        for other in ["https://git.gtahub.st/skuza/vodka/releases/download/v0.9.2/water-win64.zip", "https://lucia.st/git/skuza/vodka/v0.9.2/1/water-win64.zip"] {
+            assert!(!allowed_update_url(other), "no mirror of VODKA's: {other}");
+        }
         assert!(!allowed_update_url("https://evil.example.com/water-win64.zip"));
     }
 
@@ -1746,89 +1645,9 @@ mod tests {
     }
 
     #[test]
-    fn forgejo_redirects_only_to_the_requested_release_attachment() {
-        for (tag, id, name) in [
-            ("v0.7.7", "16108", CHECKSUMS_NAME),
-            ("v0.7.7", "16105", ASSET_NAME),
-            ("v0.7.6", "14986", CHECKSUMS_NAME),
-        ] {
-            let original = url(&format!(
-                "https://git.gtahub.st/skuza/vodka/releases/download/{tag}/{name}"
-            ));
-            let attachment = url(&format!(
-                "https://lucia.st/git/skuza/vodka/{tag}/{id}/{name}"
-            ));
-            assert!(allowed_update_url(original.as_str()));
-            assert!(!allowed_update_url(attachment.as_str()));
-            assert!(allowed_redirect(&[original], &attachment));
-            assert!(allowed_response_url(&attachment));
-        }
-    }
-
-    #[test]
-    fn mirror_prerelease_redirects_require_exact_packager_tags() {
-        for tag in ["v1.2.3-beta.2", "v1.2.3-rc.10"] {
-            let original = url(&format!("{}/download/{tag}/{ASSET_NAME}", Source::Mirror.page()));
-            let next = url(&format!("https://lucia.st/git/skuza/vodka/{tag}/1/{ASSET_NAME}"));
-            assert!(allowed_redirect(&[original], &next));
-        }
-        for tag in [
-            "1.2.3-beta.1", "v1.2.3-alpha.1", "v1.2.3-beta", "v1.2.3-rc.",
-            "v1.2.3-rc.1.2", "v1.2.3-beta.1+meta", "v1.2.3-rc.-1",
-        ] {
-            let next = url(&format!("https://lucia.st/git/skuza/vodka/{tag}/1/{ASSET_NAME}"));
-            assert!(!allowed_response_url(&next), "{tag}");
-        }
-    }
-
-    #[test]
-    fn mirror_redirect_cannot_switch_host_release_or_file() {
-        let previous = [url(
-            "https://git.gtahub.st/skuza/vodka/releases/download/v0.7.7/SHA256SUMS.txt",
-        )];
-        for target in [
-            "http://lucia.st/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt",
-            "https://lucia.st.evil.example/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt",
-            "https://lucia.st@evil.example/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt",
-            "https://user:pass@lucia.st/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt",
-            "https://lucia.st:8443/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt",
-            "https://lucia.st/git/other/vodka/v0.7.7/16108/SHA256SUMS.txt",
-            "https://lucia.st/git/skuza/vodka/v0.7.7/bad/SHA256SUMS.txt",
-            "https://lucia.st/git/skuza/vodka/v0.7.7//SHA256SUMS.txt",
-            "https://lucia.st/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt/extra",
-            "https://lucia.st/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt?other",
-        ] {
-            let next = url(target);
-            assert!(!allowed_redirect(&previous, &next), "{target}");
-            assert!(!allowed_response_url(&next), "{target}");
-        }
-        for target in [
-            "https://lucia.st/git/skuza/vodka/v0.7.6/14986/SHA256SUMS.txt",
-            "https://lucia.st/git/skuza/vodka/v0.7.7/16105/water-win64.zip",
-            "https://github.com/skuza-oss/vodka/releases/download/v0.7.7/SHA256SUMS.txt",
-        ] {
-            assert!(!allowed_redirect(&previous, &url(target)), "{target}");
-        }
-    }
-
-    #[test]
-    fn mirror_attachment_is_terminal_and_cannot_serve_metadata_or_github() {
-        let attachment = url("https://lucia.st/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt");
-        for original in [
-            "https://git.gtahub.st/api/v1/repos/skuza/vodka/releases/latest",
-            "https://github.com/skuza-oss/vodka/releases/download/v0.7.7/SHA256SUMS.txt",
-        ] {
-            assert!(!allowed_redirect(&[url(original)], &attachment));
-        }
-        let mirror =
-            url("https://git.gtahub.st/skuza/vodka/releases/download/v0.7.7/SHA256SUMS.txt");
-        assert!(!allowed_redirect(&[mirror.clone(), attachment], &mirror));
-    }
-
-    #[test]
     fn github_redirects_check_each_hop_and_stop_at_ten() {
         let github =
-            url("https://github.com/skuza-oss/vodka/releases/download/v0.7.7/water-win64.zip");
+            url("https://github.com/WaterFB/Water/releases/download/v0.7.7/water-win64.zip");
         let cdn = url("https://release-assets.githubusercontent.com/asset?sig=test");
         assert!(allowed_redirect(std::slice::from_ref(&github), &cdn));
         assert!(allowed_redirect(&vec![github.clone(); 10], &cdn));
@@ -1848,23 +1667,149 @@ mod tests {
         ));
     }
 
-    /// Network: `cargo test -- --ignored mirror_release_is_usable`.
+    #[test]
+    fn a_changed_download_is_refused() {
+        let sums = format!("{:x}  {ASSET_NAME}\n", Sha256::digest(b"what was released"));
+        let expected = parse_checksum(&sums, ASSET_NAME).unwrap();
+        assert!(verify_checksum(Sha256::new_with_prefix(b"what was released"), &expected).is_ok());
+        assert!(format!("{:#}", verify_checksum(Sha256::new_with_prefix(b"something else"), &expected).unwrap_err()).contains("SHA-256 mismatch"));
+    }
+
+    #[test]
+    fn the_files_of_waters_archive_have_their_places() {
+        let engine = |name: &str| Some(Place::Engine(name.into()));
+        assert_eq!(place("Water.exe").unwrap(), engine("water-launcher.exe"));
+        for name in ["water.exe", "water-native.exe", "ATTRIBUTION.md", "ATTRIBUTION-native.md", "LICENSE", "LICENSE.Tequila-GPL-3.0.txt", "shader-replace/0123456789abcdef.pixel.dxil"] {
+            assert_eq!(place(&format!("engine/{name}")).unwrap(), engine(name));
+        }
+        for name in ["README.md", "CHANGELOG.md", "DECISIONS.md", "ATTRIBUTION.md", "LICENSE", "licenses/RenoDX4-PhotopicDRT-NOTICE.txt", "licenses/a-new-one.txt"] {
+            assert_eq!(place(name).unwrap(), Some(Place::Top(name.split('/').collect())), "{name}");
+        }
+        // What the player has there, and what is no name of ours.
+        for name in ["water-config.json", "data/settings.ini", "cache/x", "../README.md", "licenses/../x.txt", "licenses/x.exe", "licenses/NUL.txt", "licenses/com1.a.txt",
+            "licenses/a .txt", "licenses/a..txt", "licenses/sub/a.txt", "water.exe", "Water.exe.", "WATER.EXE", "x.dll"] {
+            assert_eq!(place(name).unwrap(), None, "{name}");
+        }
+        for name in ["engine/dlss/nvngx_dlss.dll", "engine/../water.exe", "engine/water-launcher.exe", "engine/larp.exe", "engine/vise.ini", "engine/"] {
+            assert!(place(name).is_err(), "{name}");
+        }
+    }
+
+    /// Water's folder as a player has it, and an archive of a release with these bytes.
+    fn water_folder(root: &Path) -> PathBuf {
+        for (name, bytes) in [("Water.exe", "old launcher"), ("engine/water.exe", "old engine"), ("engine/water-native.exe", "old native"), ("README.md", "old text"),
+            ("engine/shader-replace/0123456789abcdef.pixel.dxil", "old shader"), ("engine/dlss/own.dll", "runtime"), ("data/save", "save"), ("water-config.json", "{}")] {
+            let path = root.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+        }
+        root.join("Water.exe")
+    }
+
+    fn water_archive(more: &[&str]) -> File {
+        let mut zip = zip::ZipWriter::new(tempfile::tempfile().unwrap());
+        for name in ["Water.exe", "engine/water.exe", "engine/water-native.exe", "engine/shader-replace/0123456789abcdef.pixel.dxil", "README.md", "licenses/new.txt"].iter().chain(more) {
+            zip.start_file(*name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(format!("new {name}").as_bytes()).unwrap();
+        }
+        zip.finish().unwrap()
+    }
+
+    #[test]
+    fn waters_archive_goes_where_waters_files_are_and_back_when_the_start_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let current = water_folder(base);
+        let core = base.join("engine/water.exe");
+        for selected in [core.as_path(), Path::new("")] {
+            let target = UpdateTarget { base, current: &current, selected, rollback: false };
+            let root = target.root().unwrap();
+            assert_eq!(root, base.join("engine").canonicalize().unwrap());
+            target.fits(&root).unwrap();
+            let read = |name: &str| fs::read_to_string(base.join(name)).unwrap();
+            let failed = target.apply(&root, install::unpack(water_archive(&[]), None).unwrap(), |exe| {
+                assert_eq!((exe, read("Water.exe").as_str()), (current.as_path(), "new Water.exe"));
+                bail!("no start")
+            });
+            assert!(failed.unwrap_err().to_string().contains("no start"));
+            assert_eq!([read("Water.exe"), read("engine/water.exe"), read("engine/water-native.exe"), read("README.md")], ["old launcher", "old engine", "old native", "old text"]);
+            assert!(!base.join("licenses").exists() && !base.join("Water.exe.old").exists());
+        }
+        let target = UpdateTarget { base, current: &current, selected: &core, rollback: false };
+        let root = target.root().unwrap();
+        target.apply(&root, install::unpack(water_archive(&["data/save", "water-config.json"]), None).unwrap(), |_| Ok(())).unwrap();
+        for name in ["Water.exe", "engine/water.exe", "engine/water-native.exe", "engine/shader-replace/0123456789abcdef.pixel.dxil", "README.md", "licenses/new.txt"] {
+            assert_eq!(fs::read_to_string(base.join(name)).unwrap(), format!("new {name}"));
+        }
+        for (name, kept) in [("data/save", "save"), ("water-config.json", "{}"), ("engine/dlss/own.dll", "runtime")] {
+            assert_eq!(fs::read_to_string(base.join(name)).unwrap(), kept, "the player's");
+        }
+        // Nothing in the engine's folder that belongs to the top, and the other way round.
+        assert!(!base.join("engine/water-launcher.exe").exists() && !base.join("engine/README.md").exists() && !base.join("water-native.exe").exists());
+    }
+
+    #[test]
+    fn an_engine_somewhere_else_is_not_updated_and_unknown_engine_files_stop_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let current = water_folder(&dir.path().join("water"));
+        water_folder(&dir.path().join("other"));
+        let selected = dir.path().join("other/engine/water.exe");
+        let target = UpdateTarget { base: current.parent().unwrap(), current: &current, selected: &selected, rollback: false };
+        assert!(target.fits(&target.root().unwrap()).unwrap_err().to_string().contains("by hand"));
+        let Err(error) = install::unpack(water_archive(&["engine/new-part.exe"]), None) else { panic!("taken") };
+        assert!(error.to_string().contains("engine/new-part.exe"));
+    }
+
+    /// Network: `cargo test -- --ignored waters_newest_release_is_usable`. Reads what GitHub says and the checksums; the archive stays there.
     #[test]
     #[ignore]
-    fn mirror_release_is_usable() {
-        let info = check_source(Source::Mirror).expect("mirror answers");
-        assert_eq!(info.source, "git.gtahub.st");
-        assert!(info.asset_url.as_deref().is_some_and(allowed_update_url));
-        assert!(info.checksums_url.as_deref().is_some_and(allowed_update_url));
-        println!("mirror latest v{} {:?}", info.latest_version, info.asset_url);
-
+    fn waters_newest_release_is_usable() {
+        let info = check().expect("GitHub answers");
+        assert!(info.release_url.starts_with("https://github.com/WaterFB/Water/releases/tag/v"));
+        assert_eq!(info.update_available, is_newer(CURRENT_VERSION, &info.latest_version));
         let client = http_client(Duration::from_secs(20)).unwrap();
         let sums = client.get(info.checksums_url.unwrap()).send().unwrap();
-        assert!(sums.status().is_success());
-        let text = history::response_text(sums, 64 * 1024).unwrap();
-        assert!(parse_checksum(&text, ASSET_NAME).is_some());
-        let zip = client.head(info.asset_url.unwrap()).send().unwrap();
-        assert!(zip.status().is_success());
-        assert!(allowed_response_url(zip.url()));
+        assert!(sums.status().is_success() && allowed_response_url(sums.url()));
+        assert!(parse_checksum(&history::response_text(sums, 64 * 1024).unwrap(), ASSET_NAME).is_some());
+        println!("v{} of {} MiB, newer than v{CURRENT_VERSION}: {}", info.latest_version, info.asset_size.unwrap() >> 20, info.update_available);
     }
+
+    /// `WATER_UPDATE_FROM` and `WATER_UPDATE_TO`: two releases' archives. The first is unpacked into a folder of the test's and updated to the second.
+    #[test]
+    #[ignore]
+    fn a_whole_release_is_updated_to_the_next() {
+        let open = |name: &str| File::open(std::env::var_os(name).expect(name)).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        ZipArchive::new(open("WATER_UPDATE_FROM")).unwrap().extract(base).unwrap();
+        for (name, bytes) in [("water-config.json", "{}"), ("engine/dlss/own.dll", "runtime"), ("data/7952987A/saves/one", "save")] {
+            fs::create_dir_all(base.join(name).parent().unwrap()).unwrap();
+            fs::write(base.join(name), bytes).unwrap();
+        }
+        let current = base.join("Water.exe");
+        let core = base.join("engine/water.exe");
+        let target = UpdateTarget { base, current: &current, selected: &core, rollback: false };
+        let root = target.root().unwrap();
+        target.fits(&root).unwrap();
+        let shaders = shader_inventory(open("WATER_UPDATE_TO")).unwrap();
+        let package = install::unpack(open("WATER_UPDATE_TO"), None).unwrap();
+        package.verify(&format!("v{}", std::env::var("WATER_UPDATE_VERSION").unwrap())).unwrap();
+        assert!(package.verify("v9.9.9").is_err());
+        target.apply(&root, package, |_| restart_with_clean_pack(&root, &shaders, || Ok(()))).unwrap();
+        let mut archive = ZipArchive::new(open("WATER_UPDATE_TO")).unwrap();
+        for i in 0..archive.len() {
+            let mut member = archive.by_index(i).unwrap();
+            let mut bytes = Vec::new();
+            member.read_to_end(&mut bytes).unwrap();
+            assert!(fs::read(base.join(member.name())).unwrap() == bytes, "{}", member.name());
+        }
+        println!("{} files are the new release's", archive.len());
+        for (name, kept) in [("water-config.json", "{}"), ("engine/dlss/own.dll", "runtime"), ("data/7952987A/saves/one", "save")] {
+            assert_eq!(fs::read_to_string(base.join(name)).unwrap(), kept);
+        }
+        assert!(base.join("Water.exe.old").is_file() && !base.join("engine/water-launcher.exe").exists());
+        cleanup_backup(&base.join("Water.exe.old"));
+        assert!(!base.join("Water.exe.old").exists(), "the next start clears the old launcher away");
+    }
+
 }

@@ -281,6 +281,10 @@ options! {
         "first_person_fov" => row("First-person field of view",
             "How wide the view is, measured horizontally at 16:9. Zoom still works.")
             .slider().when(|v| v("first_person") > 0.0),
+        "third_person_fov" => row("Third-person field of view",
+            "How wide the view behind your character is, measured horizontally at 16:9. Zoom still works. \
+             Higher shows more of the world and costs some FPS. Requires game version 1.0.2.1.")
+            .slider(),
     }
     OVERLAYS("Overlays") {
         "panel_scale" => row("Performance overlay size",
@@ -482,7 +486,7 @@ pub(super) fn choice(key: &str, text: &'static str) -> Cow<'static, str> {
         },
         ("resolution", _) => return text.replace('x', "×").into(),
         ("hdr_peak_brightness" | "hdr_paper_white", _) => return format!("{text} nits").into(),
-        ("first_person_fov" | "frame_warp_reach", _) => return format!("{text}°").into(),
+        ("first_person_fov" | "third_person_fov" | "frame_warp_reach", _) => return format!("{text}°").into(),
         (_, "dlss") => "DLSS",
         (_, "fsr") => "FSR",
         (_, "xess") => "XeSS",
@@ -592,6 +596,7 @@ mod tests {
         assert_eq!(control("resolution"), Kind::Fixed);
         assert_eq!(control("rt_directional_shadows"), Kind::Stepper);
         assert_eq!(control("first_person_fov"), Kind::Slider);
+        assert_eq!(control("third_person_fov"), Kind::Slider);
         assert_eq!(choice("upscaler", "off"), "TAAU");
         assert_eq!(choice("hdr_paper_white", "150"), "150 nits");
         assert_eq!(choice("first_person_fov", "90"), "90°");

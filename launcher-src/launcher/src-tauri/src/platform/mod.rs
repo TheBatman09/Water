@@ -22,9 +22,8 @@ use tauri::{State, async_runtime};
 
 /// The Linux shell owns the guest lifecycle, paths and preparation output.
 pub(crate) const WRAPPED: bool = cfg!(target_os = "linux");
-/// Water never replaces its own files. The upstream updater follows VODKA's
-/// releases, and one of those must never land on top of Water.
-pub(crate) const UPDATES: bool = false;
+/// Water installs its own releases when the player says so ([`crate::updater`]: from Water's page alone). Not on Linux.
+pub(crate) const UPDATES: bool = cfg!(windows);
 pub(crate) fn authorize_update() -> Reply<()> {
     if UPDATES { Ok(()) } else { Err("Updates are disabled in Water".into()) }
 }
@@ -59,7 +58,7 @@ pub(crate) struct Capabilities {
 pub(crate) fn capabilities(base: &Path, c: &Config) -> Capabilities {
     let root = c.paths.larp_exe.parent().map(Path::to_owned);
     let facts = Capabilities {
-        update_mode: "manual",
+        update_mode: if UPDATES { "automatic" } else { "manual" },
         archive: "water-win64.zip",
         profile: true,
         agility: true,

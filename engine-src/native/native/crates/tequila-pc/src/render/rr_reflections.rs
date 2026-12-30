@@ -22,17 +22,17 @@ const OBJECTS: u32 = 1 << 19;
 
 fn water() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| dlss_inputs::asked("LARP_RR_WATER"))
+    *ON.get_or_init(|| dlss_inputs::says("LARP_RR_WATER"))
 }
 
 fn rays() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| dlss_inputs::says("LARP_RR_HIT_DISTANCE") && dlss_inputs::asked("LARP_RR_GPU_DISTANCE"))
+    *ON.get_or_init(|| dlss_inputs::says("LARP_RR_HIT_DISTANCE") && dlss_inputs::says("LARP_RR_GPU_DISTANCE"))
 }
 
 pub(super) fn motion() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| rays() && dlss_inputs::asked("LARP_RR_SPECULAR_MOTION"))
+    *ON.get_or_init(|| rays() && dlss_inputs::says("LARP_RR_SPECULAR_MOTION"))
 }
 
 type Pair = [ID3D12Resource; 2];

@@ -2,13 +2,13 @@
 
 Water is free and open-source software distributed under the GNU General Public License v3.0 or later ([LICENSE](LICENSE)).
 
-**Water 0.4.0** is a custom port (fork) of **VODKA** v0.8.1 by **skuza**. It adds selected changes from VODKA v0.9.0 to v0.9.2, texture, memory and stability work from **Tequila** v0.5.0 to v0.8.2 by **recompdev** (Xmarc) and **Marc Mas**, VRAM-aware presets, a new launcher interface, and an experimental Native mode from Tequila v0.8.2. Water 0.1.0 was a fork of Tequila v0.4.3. Water is not affiliated with skuza, recompdev, Rockstar Games or Take-Two Interactive.
+**Water 0.5.0** is a custom port (fork) of **VODKA** v0.8.1 by **skuza**. It adds selected changes from VODKA v0.9.0 to v0.9.2, texture, memory and stability work from **Tequila** v0.5.0 to v1.0.0 by **recompdev** (Xmarc) and **Marc Mas**, VRAM-aware presets, a new launcher interface, and an experimental Native mode from Tequila v1.0.0. Water 0.1.0 was a fork of Tequila v0.4.3. Water is not affiliated with skuza, recompdev, Rockstar Games or Take-Two Interactive.
 
 VODKA, Tequila and Water build upon and adapt code and fixes from the following upstream open-source projects and community contributors:
 
 ## Upstream Projects
 - **VODKA** (`skuza/vodka`, GPL-3.0-or-later): the engine and launcher base (v0.8.1), and selected streaming, frame pacing, memory, Ray Reconstruction, shader and launcher fixes from v0.9.0 to v0.9.2. VODKA is a fork of **larp**.
-- **Tequila** (`recompdev/tequila`, v0.4.3 to v0.8.2, GPL-3.0-or-later): the Native mode (v0.8.2), paced texture levels and XeSS frame times (v0.7.1), clean DLSS inputs, crash guards (v0.8.1), urgent streaming reads, repair of half-loaded textures, shared texture tile and descriptor fixes, long-session memory limits, the parallel heap pass, averaged shadow samples, tuned replacement shaders, and the interface, save, freeze and crash fixes of v0.6.0.
+- **Tequila** (`recompdev/tequila`, v0.4.3 to v1.0.0, GPL-3.0-or-later): the Native mode (v1.0.0), paced texture levels and XeSS frame times (v0.7.1), clean DLSS inputs, crash guards (v0.8.1), urgent streaming reads, repair of half-loaded textures, shared texture tile and descriptor fixes, long-session memory limits, the parallel heap pass, averaged shadow samples, tuned replacement shaders, and the interface, save, freeze and crash fixes of v0.6.0.
 - **larp-more-better (LMB)** v0.8.1 and **Beer** (`readmet3xt-lab/Beer-by-Foxhound`) (GPL-3.0-or-later): **Beer RR**, the raw reflections for DLSS Ray Reconstruction. The reflections are Beer by Foxhound's, the engine work larp-more-better's. Water uses the port that **tomk134** and **skuzadev** made for VODKA v0.9.1.
 - **larp-more-better (LMB)** (up to v0.7.0, GPL-3.0-or-later): stability and crash guards (`crashguard`, `recguard`, `rtultra`, WDDM paging-stall watchdog), visual safety clamps, native ray-tile sorting fixes, whole-refresh VSync, lock-free 64 KiB shadow radix page table, the ray-tile sort group wait and the weather fix.
 - **Whiskey** (`nerofrizzy`, GPL-3.0-or-later): core v0.4.0 performance, streaming, shader, and submission optimization work, subrender worker expansion, and paired shadow improvements.
@@ -19,7 +19,8 @@ VODKA, Tequila and Water build upon and adapt code and fixes from the following 
 
 ## Native mode (`engine/water-native.exe`)
 The full list with every author is in `ATTRIBUTION-native.md` (in the release: `engine/ATTRIBUTION-native.md`, in the source: `engine-src/native/ATTRIBUTION.md`).
-- **Tequila** v0.8.2 by **recompdev** (Xmarc), **Marc Mas** (Ememas07), **thefrizzynero**, **albiiced** and contributors (GPL-3.0-or-later): the Native version that Water's is made from.
+- **Tequila** v1.0.0 by **recompdev** (Xmarc), **Marc Mas** (Ememas07), **thefrizzynero**, **albiiced** and contributors (GPL-3.0-or-later): the Native version that Water's is made from.
+- **Report a problem** in the launcher: after the report of **Tequila** v1.0.0 by **recompdev** and **Marc Mas** (GPL-3.0-or-later).
 - **Mod Manager V2** by **albiiced** and **Marc Mas** (GPL-3.0-or-later): the Mods page and its engine (`larp-modman`).
 - **Faster Startup** by **Zlizz3R** (MIT, `licenses/faster-startup-LICENSE.txt`).
 - **Fidelity** by **808squigg** and **jorjanion** (GPL-3.0-or-later): light that no longer trails behind cars, and the dark sky blocks of RTX 50 cards.
@@ -27,7 +28,7 @@ The full list with every author is in `ATTRIBUTION-native.md` (in the release: `
 - **GIN TONIC AMERICA** by **ardu01** (GPL-3.0-or-later): the feel of the DualSense.
 - **Ememas07** (`Ememas07/tequila`, up to v0.7.3-marc.4, GPL-3.0-or-later), with **ssobii2** and **albiiced**: shorter freezes, cheaper uploads, and 659 more pipelines before play.
 - **Darner** by **TrustNo1** (trustno1-coder) and **Hustler** by **CoinTosser** (GPL-3.0-or-later): the game as a Windows program, its renderer, and the tools that make it. The crash guards of the classic mode come from Darner too.
-- **LarpSandwich Native** by **MochaMishu** (GPL-3.0-or-later): the list of often drawn pipelines, and more.
+- **LarpSandwich Native** by **MochaMishu** (GPL-3.0-or-later): the list of often drawn pipelines, the finer hair with DLSS, and more. The hair was written anew for **Darner** by **TrustNo1** (`9b25fa7`, GPL-3.0-or-later), whose form Water uses.
 - **RenoDX** by **clshortfuse** (MIT): HDR tone mapping (see `licenses/RenoDX-LICENSE.txt`).
 - **Opus** 1.5.2 (BSD-3-Clause, `licenses/opus-LICENSE.txt`), **libdeflate** 1.27 (MIT, `licenses/libdeflate-LICENSE.txt`), **NVIDIA Image Scaling** (MIT, `licenses/NIS-LICENSE.txt`) and the font **Unbounded** (SIL OFL 1.1, `licenses/Unbounded-OFL.txt`).
 

@@ -19,6 +19,7 @@ pub(in crate::render) fn state() -> (String, u32) {
 fn the_model_works_at_even_sizes_no_larger_than_the_picture() {
     assert_eq!(worked_at([2560, 1440], 1.0), [2560, 1440]);
     assert_eq!(worked_at([2560, 1440], 0.75), [1920, 1080]);
+    assert_eq!(worked_at([3840, 2160], 0.6), [2304, 1296]);
     assert_eq!(worked_at([1920, 1080], 0.5), [960, 540]);
     assert_eq!(worked_at([1921, 1081], 0.75), [1440, 810]);
     assert_eq!((worked_at([1, 1], 0.5), worked_at([200, 100], 0.25)), ([1, 1], [64, 64]));
@@ -529,13 +530,13 @@ fn every_level_of_the_menu_is_taken() {
     assert!(far(&usual, &works(&feature).unwrap()) < 0.5, "back to as it was");
     drop(feature);
     for n in 0..4 {
-        for (what, of) in [("style", NrChoice::Style), ("preset", NrChoice::Preset)] {
-            ask_choice(of, Some(n));
+        for (what, ask) in [("style", ask_style as fn(Option<u32>)), ("preset", ask_preset)] {
+            ask(Some(n));
             match make().and_then(|feature| works(&feature)) {
                 Ok(now) => println!("{what} {n}: {:.2} from as it was", far(&usual, &now)),
                 Err(said) => println!("{what} {n}: refused, {said}"),
             }
-            ask_choice(of, None);
+            ask(None);
         }
     }
     configure(DEFAULTS);

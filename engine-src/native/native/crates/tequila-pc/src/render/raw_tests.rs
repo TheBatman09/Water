@@ -78,10 +78,10 @@ fn the_variable_goes_before_the_setting_and_the_other_only_takes_it_back() {
 }
 
 #[test]
-fn every_program_has_its_form_and_one_two() {
+fn every_program_has_its_form_and_material_stays_usual() {
     let all = forms();
-    assert_eq!(all.len(), 6);
-    assert_eq!(all.iter().filter(|(hash, _)| *hash == MATERIAL).map(|(_, form)| *form).collect::<Vec<_>>(), [REFLECTIONS, TITLES]);
+    assert_eq!(all.len(), 4);
+    assert!(all.iter().all(|&(hash, form)| hash != 0xf0c9_1b4d_2578_f5bf && form == REFLECTIONS));
 }
 
 #[test]
@@ -133,7 +133,7 @@ fn the_card_takes_every_form() {
     while !there() && began.elapsed().as_secs() < 120 {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    assert!(there() && programs.second(OPAQUE, TITLES).is_none());
+    assert!(there() && programs.second(OPAQUE, 82).is_none());
 }
 
 #[test]
@@ -249,6 +249,7 @@ fn even_light_stays_as_bright_as_the_scales_say() {
                 finite: true,
                 rough: ROUGH,
                 alike: ALIKE,
+                calm: CALM,
             };
             gpu.run(|list| energy(&gpu.device, list, &what).unwrap());
             let got = outputs.each_ref().map(|t| words(&gpu, t, size));
@@ -314,6 +315,7 @@ fn an_endless_sample_is_no_white_dot_on_any_way_out() {
             finite,
             rough: 1.0,
             alike: 0,
+            calm: 0.0,
         };
         gpu.run(|list| energy(&gpu.device, list, &what).unwrap());
         words(&gpu, &output, size)
@@ -340,6 +342,78 @@ fn an_endless_sample_is_no_white_dot_on_any_way_out() {
     assert!(gpu.complaints().is_empty(), "{:?}", gpu.complaints());
 }
 
+/// The edge of a bright window on a satin floor: about half the pixels' rays meet it.
+#[test]
+fn grain_on_satin_is_evened_out_and_a_mirror_stays_as_it_is() {
+    let Some(gpu) = Gpu::get() else { return };
+    make_passes(&gpu.device).unwrap();
+    let size = [64, 48];
+    /// 32.0 in all colours, and nothing.
+    const WINDOW: u32 = 0x500 | 0x500 << 11 | 0x280 << 22;
+    let lit = |i: u32| {
+        let mut x = i.wrapping_mul(0x9e37_79b9) ^ 0x5bd1_e995;
+        x = (x ^ (x >> 15)).wrapping_mul(0x2c1b_3c6d);
+        (x ^ (x >> 13)) & 1 == 1
+    };
+    let texels: Vec<[u8; 4]> = (0..size[0] * size[1]).map(|i| if lit(i) { WINDOW } else { 0 }.to_le_bytes()).collect();
+    let samples = tex(&gpu, size, HDR, &texels.iter().map(|t| &t[..]).collect::<Vec<_>>());
+    let rays = all_of(&gpu, size, WORDS, &RAY.to_le_bytes());
+    let exposure = all_of(&gpu, [1, 1], DXGI_FORMAT_R32_FLOAT, &1f32.to_le_bytes());
+    let scales = buffer(&gpu, &[1f32, 1.0].map(f32::to_le_bytes).concat());
+    let run = |rough: u8, weigh: f32, calm: f32| {
+        let mut frame = vec![0u8; 0x1a0];
+        for (at, v) in [(0x190, weigh), (0x90, weigh.max(1e-6)), (0x74, 8.0)] {
+            frame[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        let frame = buffer(&gpu, &frame);
+        let surfaces = all_of(&gpu, size, DXGI_FORMAT_R8G8B8A8_UNORM, &[0xff, 0x08, 0x80, rough]);
+        let output = all_of(&gpu, size, WORDS, &UNTOUCHED.to_le_bytes());
+        let what = Energy {
+            reads: [(&samples, HDR), (&rays, WORDS), (&surfaces, DXGI_FORMAT_R8G8B8A8_UNORM)],
+            exposure: Some((&exposure, DXGI_FORMAT_R32_FLOAT)),
+            writes: [(&output, WORDS); 2],
+            scales: va(&scales),
+            frame: va(&frame),
+            counted: None,
+            size,
+            half: false,
+            finite: true,
+            rough: ROUGH,
+            alike: ALIKE,
+            calm,
+        };
+        gpu.run(|list| energy(&gpu.device, list, &what).unwrap());
+        words(&gpu, &output, size)
+    };
+    // The green of the inner pixels: mean, and how far they are from it on average.
+    let of = |words: &[u32]| {
+        let light: Vec<f64> = words.iter().enumerate().filter(|(i, _)| {
+            let (x, y) = (*i as u32 % size[0], *i as u32 / size[0]);
+            (8..size[0] - 8).contains(&x) && (8..size[1] - 8).contains(&y)
+        }).map(|(_, &w)| f64::from(w >> 9 & 511) * 2f64.powi((w >> 27) as i32 - 24)).collect();
+        let mean = light.iter().sum::<f64>() / light.len() as f64;
+        (mean, (light.iter().map(|l| (l - mean).powi(2)).sum::<f64>() / light.len() as f64).sqrt())
+    };
+    for weigh in [0.0, 0.05] {
+        let [before, now] = [0.0, CALM].map(|calm| of(&run(0x40, weigh, calm)));
+        println!("weighed {weigh}: before {before:?}, now {now:?}");
+        assert!((now.0 / before.0 - 1.0).abs() < 0.08, "as bright as it was: {before:?}, {now:?}");
+        assert!(now.1 < 0.35 * before.1, "far less grain: {before:?}, {now:?}");
+        // Water, glass and polished paint.
+        assert!(run(0x14, weigh, CALM) == run(0x14, weigh, 0.0));
+    }
+    assert!(gpu.complaints().is_empty(), "{:?}", gpu.complaints());
+}
+
+#[test]
+fn how_much_grain_is_evened_out() {
+    assert_eq!([None, Some(" "), Some("0"), Some("OFF"), Some(" 0.5 "), Some("1")].map(|said| calm_from(said)), [CALM, CALM, 0.0, 0.0, 0.5, 1.0].map(|v| (v, None)));
+    for wrong in ["-1", "1.5", "nan", "much"] {
+        let (v, why) = calm_from(Some(wrong));
+        assert!(v == CALM && why.unwrap().contains(wrong));
+    }
+}
+
 #[test]
 fn how_rough_a_surface_may_be_for_raw_rays() {
     assert_eq!(rough_from(None), (ROUGH, None));
@@ -352,8 +426,8 @@ fn how_rough_a_surface_may_be_for_raw_rays() {
         let (rough, why) = rough_from(Some(wrong));
         assert!(rough == ROUGH && why.is_some_and(|why| why.contains("LARP_RR_RAW_ROUGH")), "{wrong}");
     }
-    // (What it is for lies below it.)
-    assert!(ROUGH > 0.0 && ROUGH < 1.0);
+    // Opt-in by default so Max Ray Tracing does not leave rough surfaces un-denoised.
+    assert_eq!(ROUGH, 1.0);
 }
 
 #[test]
@@ -366,8 +440,8 @@ fn how_many_alike_a_pixel_needs_for_raw_rays() {
         let (alike, why) = alike_from(Some(wrong));
         assert!(alike == ALIKE && why.is_some_and(|why| why.contains("LARP_RR_RAW_ALIKE")), "{wrong}");
     }
-    // (The edge of a wall keeps its raw rays.)
-    assert!(ALIKE > 0 && ALIKE < 45);
+    // Opt-in by default so thin/rough surfaces are not left un-denoised.
+    assert_eq!(ALIKE, 0);
 }
 
 #[test]
@@ -388,7 +462,7 @@ fn rough_surfaces_keep_the_engines_own() {
     }
     let frame = buffer(&gpu, &frame);
     let rays = all_of(&gpu, size, WORDS, &RAY.to_le_bytes());
-    for (rough, right_kept) in [(ROUGH, true), (0.9, false), (1.0, false)] {
+    for (rough, right_kept) in [(0.35, true), (0.9, false), (1.0, false)] {
         let outputs = [0, 1].map(|_| all_of(&gpu, size, WORDS, &UNTOUCHED.to_le_bytes()));
         let what = Energy {
             reads: [(&samples, HDR), (&rays, WORDS), (&surfaces, DXGI_FORMAT_R8G8B8A8_UNORM)],
@@ -402,6 +476,7 @@ fn rough_surfaces_keep_the_engines_own() {
             finite: true,
             rough,
             alike: 0,
+            calm: 0.0,
         };
         gpu.run(|list| energy(&gpu.device, list, &what).unwrap());
         for got in outputs.each_ref().map(|t| words(&gpu, t, size)) {
@@ -433,7 +508,7 @@ fn small_things_keep_the_engines_own() {
     }
     let frame = buffer(&gpu, &frame);
     let rays = all_of(&gpu, size, WORDS, &RAY.to_le_bytes());
-    for (alike, thin_kept) in [(ALIKE, true), (0, false)] {
+    for (alike, thin_kept) in [(20, true), (0, false)] {
         let outputs = [0, 1].map(|_| all_of(&gpu, size, WORDS, &UNTOUCHED.to_le_bytes()));
         let what = Energy {
             reads: [(&samples, HDR), (&rays, WORDS), (&surfaces, DXGI_FORMAT_R8G8B8A8_UNORM)],
@@ -447,6 +522,7 @@ fn small_things_keep_the_engines_own() {
             finite: true,
             rough: ROUGH,
             alike,
+            calm: 0.0,
         };
         gpu.run(|list| energy(&gpu.device, list, &what).unwrap());
         let got = words(&gpu, &outputs[0], size);

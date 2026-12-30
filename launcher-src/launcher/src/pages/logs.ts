@@ -1,4 +1,4 @@
-import { copyDiagnostics, reportIssue, type DiagnosticLogLine, type DiagnosticStatus } from '../api/diagnostics'
+import { copyDiagnostics, makeReport, reportIssue, showReport, type DiagnosticLogLine, type DiagnosticStatus } from '../api/diagnostics'
 import { backendText } from '../backend-text'
 import { defaultUpscalerMode, icons, launchFields } from '../controls'
 import { flashCopied, setNotice } from '../feedback'
@@ -177,6 +177,7 @@ let pendingFrame: number | undefined
 
 function renderLogActions(): string {
   return `<div class="console-actions log-header-actions">
+    <button type="button" class="btn sm" data-action="make-report">${icons.report}<span>${tx('Report a problem')}</span></button>
     <button type="button" class="btn sm" data-action="copy-diagnostics">${icons.copy}<span>${tx('Copy diagnostics')}</span></button>
     <button type="button" class="btn sm" data-action="open-logs">${icons.folder}<span>${tx('Open Logs Folder')}</span></button>
   </div>`
@@ -377,6 +378,30 @@ function showDiagnosticsToast(): void {
 }
 
 let diagnosticsError: typeof state.notice
+let reportBusy = false
+let lastReport = ''
+
+async function createReport(): Promise<void> {
+  if (reportBusy) return
+  reportBusy = true
+  const buttons = () => document.querySelectorAll<HTMLButtonElement>('[data-action="make-report"]')
+  for (const button of buttons()) button.disabled = true
+  setNotice(t('Creating report…'))
+  const show: NoticeAction[] = [{ label: 'Show in folder', action: 'show-report', primary: true }]
+  try {
+    const report = await makeReport(state.config)
+    lastReport = report.name
+    setNotice(report.copied
+      ? t('Report copied as a file, with personal paths removed. Paste it into the chat with Ctrl+V.')
+      : t('Report saved. Open its folder and drag the file into the chat.'), false, show)
+  } catch (error) {
+    setNotice(error, true)
+  } finally {
+    reportBusy = false
+    for (const button of buttons()) button.disabled = false
+    el('notice')?.scrollIntoView({ block: 'nearest' })
+  }
+}
 
 async function runLogAction(name: string, triggerBtn?: HTMLButtonElement): Promise<void> {
   switch (name) {
@@ -396,6 +421,12 @@ async function runLogAction(name: string, triggerBtn?: HTMLButtonElement): Promi
         diagnosticsError = state.notice
         el('notice')?.scrollIntoView({ block: 'nearest' })
       }
+      break
+    case 'make-report':
+      await createReport()
+      break
+    case 'show-report':
+      if (lastReport) await showReport(lastReport).catch(error => setNotice(error, true))
       break
     case 'jump-latest':
       setAutoScroll(true)
