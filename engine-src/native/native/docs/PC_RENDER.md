@@ -1390,6 +1390,7 @@ Milliseconds for the draws of a frame by day, without their pixels (RTX 4080), a
 | `LARP_PC_STATIC_ANISO=1` | the anisotropic samplers in programs (ground and other surfaces) take 16 samples in place of the engine's 2 to 8 (Water: off by default) |
 | `LARP_RR_WATER=0`, `LARP_RR_GPU_DISTANCE=0`, `LARP_RR_SPECULAR_MOTION=0` | Ray Reconstruction is not told of visible water, of the reflections' distances as the card has them, or of their motion (which needs those distances) |
 | `LARP_RR_RAW_CALM=0` to `1` | Max Ray Tracing: so much of the grain in what satin surfaces mirror is evened out (0.85; `0`: every ray as it came) (Water) |
+| `LARP_RR_RAW_CALM_FROM=0` to `1` | Max Ray Tracing: the roughness from which that counts (0.1; less, such as `0`, takes in polished tiles and walls and makes their reflections softer) (Water) |
 | `LARP_PC_FETCH_BACK=1` | all textures of the files move into new memory when Windows moved 192 MiB or more out of the card and there is room again (Water: off by default, as in Darner) |
 | `LARP_PT_SMALL_SHADOWS=0`, `=1` | things come into the ray-traced scene from no farther away while Path Tracing Full traces the sun; or from twice as far on a card with less than 10 GiB, too (Water) |
 | `LARP_PC_RENDER_WAIT=0` | a draw whose pipeline is not made yet is left out instead of waiting up to 60 s |

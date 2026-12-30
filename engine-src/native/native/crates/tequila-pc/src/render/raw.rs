@@ -142,6 +142,32 @@ fn calm() -> f32 {
     })
 }
 
+/// The roughness from which [`CALM`] counts; it is whole 0.1 further on. Below it a surface is taken for a mirror, where all that is sharp is so in truth.
+const CALM_FROM: f32 = 0.1;
+
+/// `LARP_RR_RAW_CALM_FROM`: 0 to 1 (none: [`CALM_FROM`]). Less takes in polished tiles and walls, and makes what they mirror softer. Water's. And
+/// what is to be said of it.
+fn calm_from_rough(said: Option<&str>) -> (f32, Option<String>) {
+    let Some(said) = said.map(str::trim).filter(|v| !v.is_empty()) else { return (CALM_FROM, None) };
+    match said.parse::<f32>() {
+        Ok(v) if (0.0..=1.0).contains(&v) => (v, None),
+        _ => (CALM_FROM, Some(format!("LARP_RR_RAW_CALM_FROM={said}: a roughness from 0 to 1 is known; {CALM_FROM} it is"))),
+    }
+}
+
+/// What [`calm_from_rough`] comes to in this run.
+fn calm_begins() -> f32 {
+    static FROM_NOW: OnceLock<f32> = OnceLock::new();
+    *FROM_NOW.get_or_init(|| {
+        let (from, why) = calm_from_rough(std::env::var("LARP_RR_RAW_CALM_FROM").ok().as_deref());
+        if let Some(why) = why {
+            tracing::warn!("Max Ray Tracing: {why}");
+        }
+        tracing::info!("Max Ray Tracing: grain is evened out from a roughness of {from} on (LARP_RR_RAW_CALM_FROM)");
+        from
+    })
+}
+
 /// What [`alike_from`] comes to in this run.
 fn alike() -> u32 {
     static ALIKE_NOW: OnceLock<u32> = OnceLock::new();
@@ -549,7 +575,7 @@ fn make_passes(device: &ID3D12Device) -> Result<(), String> {
     let mut passes = held(&PASSES);
     if passes.is_none() {
         *passes = Some(Passes {
-            energy: Pass::with_buffers(device, include_bytes!("../../shaders/raw_energy.dxil"), 9, 4, 2, 3)?,
+            energy: Pass::with_buffers(device, include_bytes!("../../shaders/raw_energy.dxil"), 10, 4, 2, 3)?,
             layers: Pass::with_buffers(device, include_bytes!("../../shaders/raw_layers.dxil"), 4, 2, 2, 1)?,
             distance: Pass::shared(device, include_bytes!("../../shaders/raw_distance.dxil"), 18, 4, 1)?,
         });
@@ -585,6 +611,8 @@ struct Energy<'a> {
     alike: u32,
     /// [`calm`].
     calm: f32,
+    /// [`calm_begins`].
+    calm_from: f32,
 }
 
 /// `LARP_RR_RAW_FINITE=0`: a pixel in a place without traced rays keeps an endless sample, as before. It is packed as the brightest there is: a white dot.
@@ -607,6 +635,7 @@ fn energy(device: &ID3D12Device, list: &ID3D12GraphicsCommandList7, e: &Energy) 
         e.rough.to_bits(),
         e.alike,
         e.calm.to_bits(),
+        e.calm_from.to_bits(),
     ];
     let buffers = [e.scales, e.frame, e.counted.unwrap_or(e.scales)];
     let [samples, rays, surfaces] = e.reads;
@@ -1046,6 +1075,7 @@ impl Recorder {
                 rough: rough(),
                 alike: alike(),
                 calm: calm(),
+                calm_from: calm_begins(),
             };
             let mut done = Err("no list to be had".to_owned());
             let buffers = [(scales, 8), (frame, u64::from(FRAME_BYTES)), (counted.unwrap_or(0), 12)];
