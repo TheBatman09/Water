@@ -1,0 +1,106 @@
+# Builds the Native mode alone (engine\water-native.exe), tests the shader of Max Ray Tracing on Windows' software device,
+# and puts the program into a pre-release. To make another one, raise TAG.
+name: Native test build
+
+on:
+  push:
+    branches: [claude/confident-darwin-xiomrc]
+    paths: [.github/workflows/native-test-build.yml]
+
+permissions:
+  contents: read
+
+env:
+  TAG: v0.5.0-calm.1
+  CARGO_TERM_COLOR: never
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests of the raw reflections
+        working-directory: engine-src/native/native
+        env:
+          TEQUILA_TEST_WARP: "1"
+        run: |
+          cargo test --locked --manifest-path crates/tequila-pc/Cargo.toml --lib --target x86_64-pc-windows-msvc render::raw::tests -- --nocapture --test-threads=1 2>&1 | Tee-Object -FilePath test.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # (Without a device the tests pass by: this line is only there if the shader ran.)
+          if (-not (Select-String -Path test.txt -Pattern '^weighed|weighed 0' -Quiet)) { throw 'the shader did not run' }
+
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build water-native.exe
+        working-directory: engine-src/native
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:TEQUILA_BUILD_ID = $env:TAG.TrimStart('v')
+          $env:CARGO_TARGET_DIR = "$PWD\target"
+          $env:TEQUILA_NATIVE_DIR = "$PWD\target\x86_64-pc-windows-msvc\release"
+          $env:TEQUILA_NATIVE_LIST = "$PWD\apps\larp\src\native\engine.pipelines.gz"
+          Push-Location native
+          cargo build --release --locked -p tequila-game --lib --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --locked -p tequila-game --bin tequila-native --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+          cargo build --release --locked -p water-native --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Pack
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory out\engine | Out-Null
+          Copy-Item engine-src\native\target\x86_64-pc-windows-msvc\release\water-native.exe out\engine\
+          Copy-Item LICENSE, ATTRIBUTION.md out\
+          Copy-Item licenses out\licenses -Recurse
+          foreach ($from in '0', '0.03', '0.05') {
+            Set-Content -Encoding ascii "out\Water-calm-$from.bat" "@echo off`r`ncd /d `"%~dp0`"`r`nset LARP_RR_RAW_CALM=1`r`nset LARP_RR_RAW_CALM_FROM=$from`r`nstart `"`" Water.exe"
+          }
+          Compress-Archive out\* water-native-calm.zip
+          (Get-FileHash water-native-calm.zip -Algorithm SHA256).Hash.ToLower() + '  water-native-calm.zip' | Set-Content -Encoding ascii SHA256SUMS.txt
+          Get-ChildItem out -Recurse | Select-Object FullName, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: water-native-calm
+          path: |
+            water-native-calm.zip
+            SHA256SUMS.txt
+
+  release:
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: water-native-calm
+      - name: Pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'N'
+          Unofficial test build of Water 0.5.0's **Native mode** alone. Not yet tried in the game.
+
+          **What is new:** `LARP_RR_RAW_CALM_FROM` sets the roughness from which grain in reflections is evened out with Max Ray Tracing, so that polished tiles and walls can have it too. Without it nothing changes.
+
+          **To use it** (Water 0.5.0 is needed):
+          1. Close the game and the launcher, and keep a copy of `engine\water-native.exe`.
+          2. Extract `water-native-calm.zip` over the Water folder.
+          3. Start `Water-calm-0.bat`. If reflections get too soft, try `Water-calm-0.03.bat`, then `Water-calm-0.05.bat`.
+
+          To go back, put your copy of `water-native.exe` in its place again. Native may prepare its shaders once more.
+
+          No game files are in it. GPL-3.0-or-later; the source is the commit of this tag.
+          N
+          gh release create "$TAG" water-native-calm.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Water Native test: less grain on polished surfaces" --notes-file notes.md
