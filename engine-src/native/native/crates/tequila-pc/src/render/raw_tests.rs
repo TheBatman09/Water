@@ -410,6 +410,11 @@ fn grain_on_satin_is_evened_out_and_a_mirror_stays_as_it_is() {
         assert!((now.0 / before.0 - 1.0).abs() < 0.08, "as bright as it was: {before:?}, {now:?}");
         assert!(now.1 < 0.6 * before.1, "less grain: {before:?}, {now:?}");
         assert!(run_from(0, weigh, CALM, 0.0) == run_from(0, weigh, 0.0, 0.0));
+        // Asked for on all: the smoothest there is, too.
+        let [before, now] = [0.0, CALM].map(|calm| of(&run_from(0, weigh, calm, -0.1)));
+        println!("a mirror, weighed {weigh}: before {before:?}, now {now:?}");
+        assert!((now.0 / before.0 - 1.0).abs() < 0.08, "as bright as it was: {before:?}, {now:?}");
+        assert!(now.1 < 0.6 * before.1, "less grain: {before:?}, {now:?}");
     }
     assert!(gpu.complaints().is_empty(), "{:?}", gpu.complaints());
 }
@@ -425,7 +430,7 @@ fn how_much_grain_is_evened_out() {
 
 #[test]
 fn where_evening_out_begins() {
-    assert_eq!([None, Some(" "), Some("0"), Some(" 0.03 "), Some("1")].map(calm_from_rough), [CALM_FROM, CALM_FROM, 0.0, 0.03, 1.0].map(|v| (v, None)));
+    assert_eq!([None, Some(" "), Some("0"), Some(" 0.03 "), Some("-0.1"), Some("1")].map(calm_from_rough), [CALM_FROM, CALM_FROM, 0.0, 0.03, -0.1, 1.0].map(|v| (v, None)));
     for wrong in ["-1", "1.5", "nan", "off"] {
         let (v, why) = calm_from_rough(Some(wrong));
         assert!(v == CALM_FROM && why.unwrap().contains(wrong));

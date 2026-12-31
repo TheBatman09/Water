@@ -145,13 +145,13 @@ fn calm() -> f32 {
 /// The roughness from which [`CALM`] counts; it is whole 0.1 further on. Below it a surface is taken for a mirror, where all that is sharp is so in truth.
 const CALM_FROM: f32 = 0.1;
 
-/// `LARP_RR_RAW_CALM_FROM`: 0 to 1 (none: [`CALM_FROM`]). Less takes in polished tiles and walls, and makes what they mirror softer. Water's. And
-/// what is to be said of it.
+/// `LARP_RR_RAW_CALM_FROM`: -0.1 to 1 (none: [`CALM_FROM`]). Less takes in polished tiles and walls, and makes what they mirror softer. It is whole only
+/// 0.1 further on, so 0 still leaves the smoothest nearly as they were; -0.1 is whole on all, mirrors too. Water's. And what is to be said of it.
 fn calm_from_rough(said: Option<&str>) -> (f32, Option<String>) {
     let Some(said) = said.map(str::trim).filter(|v| !v.is_empty()) else { return (CALM_FROM, None) };
     match said.parse::<f32>() {
-        Ok(v) if (0.0..=1.0).contains(&v) => (v, None),
-        _ => (CALM_FROM, Some(format!("LARP_RR_RAW_CALM_FROM={said}: a roughness from 0 to 1 is known; {CALM_FROM} it is"))),
+        Ok(v) if (-0.1..=1.0).contains(&v) => (v, None),
+        _ => (CALM_FROM, Some(format!("LARP_RR_RAW_CALM_FROM={said}: a number from -0.1 to 1 is known; {CALM_FROM} it is"))),
     }
 }
 

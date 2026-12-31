@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  TAG: v0.5.0-calm.1
+  TAG: v0.5.0-calm.2
   CARGO_TERM_COLOR: never
 
 defaults:
@@ -63,8 +63,8 @@ jobs:
           Copy-Item engine-src\native\target\x86_64-pc-windows-msvc\release\water-native.exe out\engine\
           Copy-Item LICENSE, ATTRIBUTION.md out\
           Copy-Item licenses out\licenses -Recurse
-          foreach ($from in '0', '0.03', '0.05') {
-            Set-Content -Encoding ascii "out\Water-calm-$from.bat" "@echo off`r`ncd /d `"%~dp0`"`r`nset LARP_RR_RAW_CALM=1`r`nset LARP_RR_RAW_CALM_FROM=$from`r`nstart `"`" Water.exe"
+          foreach ($one in @(@('strong', '-0.1'), @('soft', '-0.05'))) {
+            Set-Content -Encoding ascii "out\Water-calm-$($one[0]).bat" "@echo off`r`ncd /d `"%~dp0`"`r`nset LARP_RR_RAW_CALM=1`r`nset LARP_RR_RAW_CALM_FROM=$($one[1])`r`nstart `"`" Water.exe"
           }
           Compress-Archive out\* water-native-calm.zip
           (Get-FileHash water-native-calm.zip -Algorithm SHA256).Hash.ToLower() + '  water-native-calm.zip' | Set-Content -Encoding ascii SHA256SUMS.txt
@@ -93,12 +93,14 @@ jobs:
           cat > notes.md <<'N'
           Unofficial test build of Water 0.5.0's **Native mode** alone. Not yet tried in the game.
 
-          **What is new:** `LARP_RR_RAW_CALM_FROM` sets the roughness from which grain in reflections is evened out with Max Ray Tracing, so that polished tiles and walls can have it too. Without it nothing changes.
+          **What is new:** `LARP_RR_RAW_CALM_FROM` sets the roughness from which grain in reflections is evened out with Max Ray Tracing, so that polished surfaces can have it too. Without it nothing changes.
+
+          **Since calm.1:** it can be below 0. There `0` did almost nothing on the smoothest surfaces (polished tiles, gold); `-0.1` counts in full on all of them.
 
           **To use it** (Water 0.5.0 is needed):
           1. Close the game and the launcher, and keep a copy of `engine\water-native.exe`.
           2. Extract `water-native-calm.zip` over the Water folder.
-          3. Start `Water-calm-0.bat`. If reflections get too soft, try `Water-calm-0.03.bat`, then `Water-calm-0.05.bat`.
+          3. Start `Water-calm-strong.bat`. If reflections get too soft, try `Water-calm-soft.bat`.
 
           To go back, put your copy of `water-native.exe` in its place again. Native may prepare its shaders once more.
 
