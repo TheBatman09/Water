@@ -685,7 +685,16 @@ fn light_is_gathered_over_pictures_and_let_go() {
     let rays = all_of(&gpu, size, WORDS, &RAY.to_le_bytes());
     let surfaces_of = |rough: u8| all_of(&gpu, size, DXGI_FORMAT_R8G8B8A8_UNORM, &[0xff, 0xf7, 0x7f, rough]);
     let mirror = surfaces_of(5);
-    let far = all_of(&gpu, size, TRACED[0], &[0x4900u16, 0].map(u16::to_le_bytes).concat());
+    // What the wall shows is flat too, and 10 m from it: towards the edges of the picture rays go further.
+    let far: Vec<Vec<u8>> = (0..count as u32).map(|i| {
+        let [x, y] = [(i % size[0], size[0]), (i / size[0], size[1])].map(|(at, of)| (at as f32 + 0.5) / of as f32 * 2.0 - 1.0);
+        let metres = 10.0 * (1.0 + x * x + y * y).sqrt();
+        // (As FP16, from 8 to 32.)
+        let exponent = if metres < 16.0 { 3 } else { 4 };
+        let bits = ((exponent + 15) << 10) + ((metres / (1 << exponent) as f32 - 1.0) * 1024.0).round() as u16;
+        [bits, 0].map(u16::to_le_bytes).concat()
+    }).collect();
+    let far = tex(&gpu, size, TRACED[0], &far.iter().map(|t| &t[..]).collect::<Vec<_>>());
     let chance = |i: u32, picture: u32| {
         let mut x = (i ^ picture.wrapping_mul(0x85eb_ca6b)).wrapping_mul(0x9e37_79b9) ^ 0x5bd1_e995;
         x = (x ^ (x >> 15)).wrapping_mul(0x2c1b_3c6d);
