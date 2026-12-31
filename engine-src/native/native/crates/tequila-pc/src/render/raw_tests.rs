@@ -756,6 +756,37 @@ fn light_is_gathered_over_pictures_and_let_go() {
         assert!((evened.0 / after.0 - 1.0).abs() < 0.15, "as bright: {after:?}, {evened:?}");
     }
 
+    // Brushed metal: every pixel faces another way, up to 23 degrees off, and another one in each picture. It is one surface all the same.
+    // The camera stands still, or moves by four pixels a picture; then only what has been in the picture for long enough counts.
+    for (part, moves, most_left) in [(0.0, 0u32, 0.4), (0.5, 0, 0.2), (0.0, 4, 0.5)] {
+        smooth.set(part);
+        let mut past = None;
+        let (mut before, mut after) = ((0.0, 0.0), (0.0, 0.0));
+        for now in 0..40u32 {
+            let faces: Vec<[u8; 4]> = (0..count as u32).map(|i| {
+                let [x, y] = [77, 78].map(|n| 2047 - 614 + chance(i, now * 100 + n) % 1229);
+                let word = x | y << 12;
+                [word as u8, (word >> 8) as u8, (word >> 16) as u8, if moves > 0 { 200 } else { 30 } + (chance(i, now * 100 + 79) % 40) as u8]
+            }).collect();
+            let brushed = tex(&gpu, size, DXGI_FORMAT_R8G8B8A8_UNORM, &faces.iter().map(|t| &t[..]).collect::<Vec<_>>());
+            let grain = |i: u32| if chance(i, now).is_multiple_of(2) { FOUR } else { 0 };
+            let aside = (now * moves) as f32 * 10.0 * 2.0 / 64.0;
+            let long_there = |words: Vec<u32>| -> Vec<u32> {
+                if moves == 0 { words } else { (0..count).map(|i| words[i / 64 * 64 + 8 + i % 16]).collect() }
+            };
+            let got = of(&long_there(step(&mut past, &grain, &brushed, now.into(), aside, 1.0, Some(&far), false)));
+            let raw = of(&long_there((0..count as u32).map(grain).collect()));
+            if now >= 24 {
+                before = (before.0 + raw.0 / 16.0, before.1 + raw.1 / 16.0);
+                after = (after.0 + got.0 / 16.0, after.1 + got.1 / 16.0);
+            }
+        }
+        println!("brushed metal, evened out by {part}, moving by {moves}: before {before:?}, now {after:?}");
+        assert!((after.0 / before.0 - 1.0).abs() < 0.1, "as bright as it was: {before:?}, {after:?}");
+        assert!(after.1 < most_left * before.1, "far less grain: {before:?}, {after:?}");
+    }
+    smooth.set(0.0);
+
     // The edge of a thing that is mirrored stays one, once a few pictures count. (In the first ones nobody can tell it from grain: it is softer.)
     smooth.set(0.5);
     let mut past = None;

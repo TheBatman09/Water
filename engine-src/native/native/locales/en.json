@@ -1996,7 +1996,7 @@
         "setting.rain_fix.label": "Rain Fix override (F10)",
         "setting.raw_history.about": "Max Ray Tracing: blends reflections over so many frames to remove grain. More is cleaner, but may leave trails. Counts at once.",
         "setting.raw_history.label": "Reflection Accumulation",
-        "setting.raw_history_colors.about": "A check for the row above: accumulated reflections turn green, those of one frame alone red. Leave it off to play.",
+        "setting.raw_history_colors.about": "A check for the rows above: accumulated reflections turn green, those of one frame alone red, and blue or pink where no pixel around is alike. Leave it off to play.",
         "setting.raw_history_colors.label": "Reflection Accumulation Colors",
         "setting.raw_history_smoothing.about": "Evens out the still grain that Reflection Accumulation leaves. More is smoother, but softer. It needs Reflection Accumulation. Counts at once.",
         "setting.raw_history_smoothing.label": "Reflection Smoothing",
