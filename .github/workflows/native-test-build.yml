@@ -20,7 +20,8 @@ defaults:
 
 jobs:
   test:
-    runs-on: windows-2022
+    # (The Direct3D of windows-2022 is too old for these: it has no ID3D12Device10.)
+    runs-on: windows-2025
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
