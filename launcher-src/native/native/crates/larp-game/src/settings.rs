@@ -2413,7 +2413,7 @@ pub const SETTINGS: &[Setting] = &[
     ours(
         "raw_history_colors",
         "Reflection Accumulation Colors",
-        "A check for the rows above: green is well accumulated, yellow a little, red found nothing of the frame before, and blue means there was no frame before. Leave it off to play.",
+        "A check for the rows above: in the left half of the screen green is well accumulated, yellow a little, red not at all, and blue has no frame before. The right half gets even light: noise there has another cause. Leave it off to play.",
         Ours::RawShow,
         SWITCH,
         When::Now,

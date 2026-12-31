@@ -1999,7 +1999,7 @@
         "setting.rain_fix.label": "Rain Fix override (F10)",
         "setting.raw_history.about": "Max Ray Tracing : mélange les reflets sur autant d'images pour enlever le grain. Plus haut, c'est plus propre, mais des traînées peuvent apparaître. Effet immédiat.",
         "setting.raw_history.label": "Accumulation des reflets",
-        "setting.raw_history_colors.about": "Pour vérifier les lignes du dessus : vert = bien accumulé, jaune = un peu, rouge = rien retrouvé de l'image précédente, bleu = pas d'image précédente. À laisser désactivé pour jouer.",
+        "setting.raw_history_colors.about": "Pour vérifier les lignes du dessus : à gauche de l'écran, vert = bien accumulé, jaune = un peu, rouge = pas du tout, bleu = pas d'image précédente. La moitié droite reçoit une lumière unie : du bruit y a une autre cause. À laisser désactivé pour jouer.",
         "setting.raw_history_colors.label": "Couleurs d'accumulation",
         "setting.raw_history_smoothing.about": "Efface le grain fixe que laisse l'accumulation des reflets. Plus haut, c'est plus lisse, mais plus doux. Nécessite l'accumulation des reflets. Effet immédiat.",
         "setting.raw_history_smoothing.label": "Lissage des reflets",

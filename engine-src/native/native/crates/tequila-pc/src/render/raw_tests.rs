@@ -759,7 +759,7 @@ fn light_is_gathered_over_pictures_and_let_go() {
 
     // Brushed metal: every pixel faces another way, up to 23 degrees off, and another one in each picture. It is one surface all the same.
     // The camera stands still, or moves by four pixels a picture; then only what has been in the picture for long enough counts.
-    for (part, moves, most_left) in [(0.0, 0u32, 0.4), (0.5, 0, 0.2), (0.0, 4, 0.5)] {
+    for (part, moves, most_left) in [(0.0, 0u32, 0.4), (0.5, 0, 0.2), (0.0, 4, 0.6)] {
         smooth.set(part);
         let mut past = None;
         let (mut before, mut after) = ((0.0, 0.0), (0.0, 0.0));
@@ -874,17 +874,24 @@ fn light_is_gathered_over_pictures_and_let_go() {
 
     // The colours for looking into it: blue without a picture before, then green, and red where another thing was.
     let mut past = None;
+    let left = count / 2 + 16;
     let colours = |w: u32| [w & 511, w >> 9 & 511, w >> 18 & 511];
-    let first = step(&mut past, &|_| ONE, &mirror, 0, 0.0, 1.0, None, true)[count / 2 + 32];
+    let first = step(&mut past, &|_| ONE, &mirror, 0, 0.0, 1.0, None, true)[left];
     let mut last = 0;
     for now in 1..20 {
-        last = step(&mut past, &|_| ONE, &mirror, now, 0.0, 1.0, None, true)[count / 2 + 32];
+        last = step(&mut past, &|_| ONE, &mirror, now, 0.0, 1.0, None, true)[left];
     }
-    let other = step(&mut past, &|_| ONE, &surfaces_of(220), 20, 0.0, 1.0, None, true)[count / 2 + 32];
+    let other = step(&mut past, &|_| ONE, &surfaces_of(220), 20, 0.0, 1.0, None, true)[left];
     let which = [first, last, other].map(|w| colours(w).map(|c| c > 0));
     assert_eq!(which, [[false, false, true], [false, true, false], [true, false, false]], "{first:x} {last:x} {other:x}");
 
-    // Turning the camera takes nothing away: what was in the picture before counts as if it had stood still.
+    // The right half of that picture has one even light, however grainy what is gathered.
+    let mut past = None;
+    let got = step(&mut past, &|i| if chance(i, 7).is_multiple_of(2) { FOUR } else { 0 }, &mirror, 0, 0.0, 1.0, None, true);
+    let right: Vec<u32> = got.iter().enumerate().filter(|(i, _)| i % 64 >= 32).map(|(_, &w)| w).collect();
+    assert!(light_of(right[0]) > 0.5 && right.iter().all(|&w| w == right[0]), "{:x}", right[0]);
+
+    // Where the camera turns, what was in the picture before is found again.
     let turned = |angle: f32| {
         let mut words = [0f32; 512];
         let (s, c) = angle.sin_cos();
@@ -906,8 +913,8 @@ fn light_is_gathered_over_pictures_and_let_go() {
         }
         past.as_mut().unwrap().view = turned(angle);
         let got = step(&mut past, &|_| ONE, &mirror, 20, 0.0, 1.0, None, true);
-        let outside: Vec<_> = got.iter().enumerate().filter(|(i, _)| i / 64 == 24 && [12, 13, 14, 15, 48, 49, 50, 51].contains(&(i % 64))).map(|(_, &w)| colours(w)).collect();
-        assert!(outside.iter().all(|c| c[1] > 0 && c[0] * 4 < c[1]), "turned by {angle}: {outside:?}");
+        let outside: Vec<_> = got.iter().enumerate().filter(|(i, _)| i / 64 == 24 && (12..16).contains(&(i % 64))).map(|(_, &w)| colours(w)).collect();
+        assert!(outside.iter().all(|c| c[1] > 0), "turned by {angle}: {outside:?}");
     }
     assert!(gpu.complaints().is_empty(), "{:?}", gpu.complaints());
 }
