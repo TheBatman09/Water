@@ -838,7 +838,7 @@ fn light_is_gathered_over_pictures_and_let_go() {
     assert!(Past::turn(&mut past, &gpu.device, size, view(), 8).unwrap().unwrap().old.is_none());
     assert!(Past::turn(&mut past, &gpu.device, [32, 32], view(), 9).unwrap().unwrap().old.is_none());
 
-    // The colours for looking into it: red at first, then green.
+    // The colours for looking into it: blue without a picture before, then green, and red where another thing was.
     let mut past = None;
     let colours = |w: u32| [w & 511, w >> 9 & 511, w >> 18 & 511];
     let first = step(&mut past, &|_| ONE, &mirror, 0, 0.0, 1.0, None, true)[count / 2 + 32];
@@ -846,6 +846,34 @@ fn light_is_gathered_over_pictures_and_let_go() {
     for now in 1..20 {
         last = step(&mut past, &|_| ONE, &mirror, now, 0.0, 1.0, None, true)[count / 2 + 32];
     }
-    assert!(colours(first)[0] > 0 && colours(first)[1] == 0 && colours(last)[0] == 0 && colours(last)[1] > 0, "{first:x} {last:x}");
+    let other = step(&mut past, &|_| ONE, &surfaces_of(220), 20, 0.0, 1.0, None, true)[count / 2 + 32];
+    let which = [first, last, other].map(|w| colours(w).map(|c| c > 0));
+    assert_eq!(which, [[false, false, true], [false, true, false], [true, false, false]], "{first:x} {last:x} {other:x}");
+
+    // Turning the camera takes nothing away: what was in the picture before counts as if it had stood still.
+    let turned = |angle: f32| {
+        let mut words = [0f32; 512];
+        let (s, c) = angle.sin_cos();
+        for (at, row) in [[c, s, 0.0], [-s, c, 0.0], [0.0, 0.0, 1.0]].iter().enumerate() {
+            for (k, v) in row.iter().enumerate() {
+                (words[4 * at + k], words[32 + 4 * k + at]) = (*v, *v);
+            }
+        }
+        (words[15], words[47]) = (1.0, 1.0);
+        (words[16], words[21], words[27], words[30]) = (1.0, 1.0, -1.0, 0.1);
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        View::of(bytes[..super::rr::VIEW].try_into().unwrap()).unwrap()
+    };
+    // (About the way it looks, so that the wall stays as far: 6 to 12 pixels where it is looked at, away from the middle.)
+    for angle in [0.4f32, -0.4] {
+        let mut past = None;
+        for now in 0..20 {
+            step(&mut past, &|_| ONE, &mirror, now, 0.0, 1.0, None, false);
+        }
+        past.as_mut().unwrap().view = turned(angle);
+        let got = step(&mut past, &|_| ONE, &mirror, 20, 0.0, 1.0, None, true);
+        let outside: Vec<_> = got.iter().enumerate().filter(|(i, _)| i / 64 == 24 && [12, 13, 14, 15, 48, 49, 50, 51].contains(&(i % 64))).map(|(_, &w)| colours(w)).collect();
+        assert!(outside.iter().all(|c| c[1] > 0 && c[0] * 4 < c[1]), "turned by {angle}: {outside:?}");
+    }
     assert!(gpu.complaints().is_empty(), "{:?}", gpu.complaints());
 }

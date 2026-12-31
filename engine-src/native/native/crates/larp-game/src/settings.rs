@@ -2413,7 +2413,7 @@ pub const SETTINGS: &[Setting] = &[
     ours(
         "raw_history_colors",
         "Reflection Accumulation Colors",
-        "A check for the rows above: accumulated reflections turn green, those of one frame alone red, and blue or pink where no pixel around is alike. Leave it off to play.",
+        "A check for the rows above: green is well accumulated, yellow a little, red found nothing of the frame before, and blue means there was no frame before. Leave it off to play.",
         Ours::RawShow,
         SWITCH,
         When::Now,

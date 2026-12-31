@@ -693,6 +693,15 @@ unsafe impl Send for Past {}
 
 static PAST: Mutex<Option<Past>> = Mutex::new(None);
 
+/// What was gathered is lost: said the first times, and then now and then.
+fn begins_anew(why: &str) {
+    static TIMES: AtomicU32 = AtomicU32::new(0);
+    let n = TIMES.fetch_add(1, Relaxed) + 1;
+    if n <= 20 || n.is_multiple_of(500) {
+        tracing::info!(n, "Max Ray Tracing: the gathering of reflections begins anew: {why}");
+    }
+}
+
 /// Which textures a picture reads and writes.
 struct Turn {
     from: ID3D12Resource,
@@ -709,6 +718,9 @@ impl Past {
                 return Ok(None);
             }
             let old = (p.frame.checked_add(1) == Some(now)).then_some(p.view);
+            if old.is_none() {
+                begins_anew(&format!("the last picture was in frame {}, this is frame {now}", p.frame));
+            }
             let from = p.textures[p.last].clone();
             (p.last, p.frame, p.view) = (1 - p.last, now, view);
             return Ok(Some(Turn { from, to: p.textures[p.last].clone(), old }));
@@ -716,6 +728,9 @@ impl Past {
         let [a, b] = [(); 2].map(|_| texture(device, size, GATHERED));
         let textures = [a?, b?];
         let turn = Turn { from: textures[1].clone(), to: textures[0].clone(), old: None };
+        if let Some(p) = past.as_ref() {
+            begins_anew(&format!("pictures are {size:?} now, and were {:?}", p.size));
+        }
         if let Some(left) = past.replace(Past { textures, size, last: 0, frame: now, view }) {
             held(&FRAMES).leave(left.textures);
         }

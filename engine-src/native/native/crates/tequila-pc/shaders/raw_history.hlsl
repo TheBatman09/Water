@@ -123,14 +123,23 @@ float3 to_old(float4 v) {
     return float3(dot(old_right, v), dot(old_up, v), dot(old_back, v));
 }
 
+// Where in the picture before a place in its camera's space was; false: behind it.
+bool place(float3 there, out float2 at) {
+    at = 0.0;
+    if (!(there.z < -0.0001)) return false;
+    at = (there.xy * old_lens / -there.z * float2(0.5, -0.5) + 0.5) * float2(width, height) - 0.5;
+    // (What stands still is not smeared by the last digits.)
+    at = all(abs(at - round(at)) < 0.02) ? round(at) : at;
+    return all(isfinite(at));
+}
+
 float3 light_of(uint4 h) {
     return float3(f16tof32(h.x), f16tof32(h.x >> 16), f16tof32(h.y));
 }
 
 // What is left of the grain stands nearly still, and Ray Reconstruction takes it for something that is there. So it is evened out with the pixels
 // alike around, as far as they differ by no more than so many pictures leave: what differs by more is what is mirrored. The history keeps it as it was.
-float3 evened(uint2 p, uint4 h, float count, out float company) {
-    company = 0.0;
+float3 evened(uint2 p, uint4 h, float count) {
     float3 own = light_of(h);
     float z = f16tof32(h.w);
     float3 n = decode_normal(h.z);
@@ -154,7 +163,6 @@ float3 evened(uint2 p, uint4 h, float count, out float company) {
         near[i] = float4(light_of(o), exp(-float(dot(by, by)) / 6.48));
         if (all(abs(by) <= 1)) around += float((2 - abs(by.x)) * (2 - abs(by.y))) * float2(1.0, dot(near[i].rgb, LUMA));
     }
-    company = around.x / 16.0;
     float middle = around.x > 0.0 ? around.y / around.x : 0.0;
     float grain = 2.0 * smooth * uneven_of(h.y) * middle / sqrt(count);
     if (!(grain > 0.0)) return own;
@@ -171,15 +179,12 @@ void lay(uint2 p) {
     float count = count_of(h.y);
     if (count <= 0.0 || !traced(p)) return;
     float3 light = light_of(h);
-    float company = 1.0;
-    [branch] if (smooth > 0.0 || (flags & SHOW) != 0u) {
-        float3 smoother = evened(p, h, count, company);
-        if (smooth > 0.0) light = smoother;
-    }
+    [branch] if (smooth > 0.0) light = evened(p, h, count);
     if ((flags & SHOW) != 0u) {
-        // Red: only this picture's ray. Green: as many pictures as may count. And blue: the pixels around it are other things.
+        // Green: as many pictures as may count; yellow: a few. Red: nothing of the picture before fits here. Blue: there is no picture before.
         float full = saturate((count - 1.0) / max(float(most) - 1.0, 1.0));
-        light = (dot(light, LUMA) * 2.0) * float3(1.0 - full, full, saturate(1.25 - 1.25 * company));
+        float3 colour = count > 1.25 ? float3(1.0 - full, 0.5 + 0.5 * full, 0.0) : float3(1.0, 0.0, 0.0);
+        light = (dot(light, LUMA) * 2.0) * ((flags & PAST) != 0u ? colour : float3(0.0, 0.0, 1.0));
     }
     uint word = pack_title_rgb9e5(light);
     lit[p] = word;
@@ -251,7 +256,7 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
     float3 light = 0.0;
     float count = 0.0;
     float uneven = 0.0;
-    float speed = 0.0;
+    float apart = 0.0;
     [branch] if ((flags & PAST) != 0u) {
         float3 ray = float3(ndc_of(p) / float2(scale_x, scale_y), -1.0);
         // What a flat mirror shows moves as if it lay behind the mirror, as far as the ray went; on what is bent or rough it goes with the surface.
@@ -280,19 +285,27 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
             }
             if (found > 0.0) k = lerp(near, sum / found, mirror);
         }
-        float3 there = to_old(float4(ray, k));
-        [branch] if (there.z < -0.0001) {
-            float2 at = (there.xy * old_lens / -there.z * float2(0.5, -0.5) + 0.5) * float2(width, height) - 0.5;
-            // (What stands still is not smeared by the last digits.)
-            at = all(abs(at - round(at)) < 0.02) ? round(at) : at;
-            speed = length(at - float2(p));
-            float3 surface = to_old(float4(ray * z, 1.0));
-            float3 facing = float3(dot(n, right), dot(n, up), dot(n, back));
-            facing = to_old(float4(facing, 0.0));
-            float scale = f16tof32(scale_bits);
+        // Where the surface itself was, and where what it mirrors was. Turning the camera moves both alike: only how far apart they are is unsure.
+        float2 lay_at, at;
+        bool lay_there = place(to_old(float4(ray, near)), lay_at);
+        bool there = place(to_old(float4(ray, k)), at);
+        if (lay_there && there) apart = length(at - lay_at);
+        float3 surface = to_old(float4(ray * z, 1.0));
+        float3 facing = to_old(float4(dot(n, right), dot(n, up), dot(n, back), 0.0));
+        float scale = f16tof32(scale_bits);
+        // (What was mirrored may have been seen in another thing, or beside the picture: then what the surface had is better than nothing.)
+        [loop] for (uint attempt = 0u; attempt < 2u; ++attempt) {
+            if (attempt == 1u) {
+                at = lay_at;
+                there = lay_there;
+            }
+            if (!there) continue;
             float2 part = frac(at);
             int2 corner = int2(floor(clamp(at, -2.0, 65536.0)));
             float weight = 0.0;
+            light = 0.0;
+            count = 0.0;
+            uneven = 0.0;
             [loop] for (uint t = 0u; t < 4u; ++t) {
                 int2 one = int2(t & 1u, t >> 1);
                 int2 q = corner + one;
@@ -314,11 +327,11 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
                 light /= weight;
                 count /= weight;
                 uneven /= weight;
-            } else {
-                light = 0.0;
-                count = 0.0;
-                uneven = 0.0;
+                break;
             }
+            light = 0.0;
+            count = 0.0;
+            uneven = 0.0;
         }
         // What no longer fits what is seen around here goes, but not at once. Where few rays meet a bright light, none doing so for a picture is
         // no change: there it goes with its age alone.
@@ -330,8 +343,8 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
         }
     }
     uneven = count > 0.0 ? (mean > 0.0 ? lerp(uneven, uneven_now, 0.125) : uneven) : uneven_now;
-    // The faster it moves, the less the past is worth: at 20 pixels a picture half as much. (What does not fit goes by itself, above.)
-    count = min(count, max(float(most) / (1.0 + 0.05 * speed), 1.0));
+    // The less sure it is where it was, the less the past is worth. (What does not fit goes by itself, above.)
+    count = min(count, max(float(most) / (1.0 + 0.05 * apart), min(float(most), 8.0)));
     float4 own = tile_light[middle];
     if (own.a >= 0.0) {
         count = min(count, float(most) - 1.0) + 1.0;

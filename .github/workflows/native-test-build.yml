@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  TAG: v0.5.0-gather.4
+  TAG: v0.5.0-gather.5
   CARGO_TERM_COLOR: never
 
 defaults:
@@ -102,9 +102,9 @@ jobs:
           **What is new:** three rows in F10, Ray Tracing, below Max Ray Tracing. They count at once and are kept in `settings.ini`.
           - **Reflection Accumulation** (off, 2 to 64 frames; off at first): blends the reflections of solid things over so many frames, against grain. More is cleaner, but may leave trails. It takes more card memory (about 65 MB at 1920x1080 before upscaling).
           - **Reflection Smoothing** (0 to 100%; 50% at first): evens out the still grain that the accumulation leaves. More is smoother, but softer. It does nothing while the accumulation is off.
-          - **Reflection Accumulation Colors**: for finding faults. Reflections turn green where they are accumulated, and red where they are not. Blue or pink: no pixel around is alike.
+          - **Reflection Accumulation Colors**: for finding faults. See below for what they mean.
 
-          **New in this build:** brushed, ribbed and embossed metal is recognised as one surface. Before, neither the accumulation nor the smoothing did anything there. And the accumulation goes on while the camera moves.
+          **New in this build:** turning the camera no longer takes the accumulation away, and where what is mirrored is not found again the surface itself is tried. The check colours say more: green well accumulated, yellow a little, red nothing found of the frame before, blue no frame before.
 
           **To use it** (Water 0.5.0 is needed):
           1. Close the game and the launcher, and keep a copy of `engine\water-native.exe`.
