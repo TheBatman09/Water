@@ -653,3 +653,146 @@ fn ray_tracing_off_keeps_raw_and_ray_reconstruction_inactive() {
     assert!(rr::usable(true, true, false, || true));
     assert!(!rr::usable(false, true, false, || panic!("not asked while it is not wanted")));
 }
+
+#[test]
+fn how_many_pictures_are_gathered() {
+    assert_eq!([None, Some(" "), Some("OFF"), Some("0"), Some(" 16 "), Some("64")].map(history_from), [0, 0, 0, 0, 16, 64].map(|n| (n, None)));
+    for wrong in ["65", "-1", "many"] {
+        let (n, why) = history_from(Some(wrong));
+        assert!(n == 0 && why.unwrap().contains(wrong));
+    }
+}
+
+/// [`view`], from a place `x` to the right.
+fn view_from(x: f32) -> View {
+    let mut words = [0f32; 512];
+    for i in 0..4 {
+        (words[5 * i], words[32 + 5 * i]) = (1.0, 1.0);
+    }
+    (words[16], words[21], words[27], words[30], words[48]) = (1.0, 1.0, -1.0, 0.1, -x);
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    View::of(bytes[..super::rr::VIEW].try_into().unwrap()).unwrap()
+}
+
+/// A wall ten metres away. Each picture has other rays.
+#[test]
+fn light_is_gathered_over_pictures_and_let_go() {
+    let Some(gpu) = Gpu::get() else { return };
+    make_passes(&gpu.device).unwrap();
+    let size = [64, 48];
+    let count = (size[0] * size[1]) as usize;
+    let depth = all_of(&gpu, size, DXGI_FORMAT_R32_FLOAT, &0.01f32.to_le_bytes());
+    let rays = all_of(&gpu, size, WORDS, &RAY.to_le_bytes());
+    let surfaces_of = |rough: u8| all_of(&gpu, size, DXGI_FORMAT_R8G8B8A8_UNORM, &[0xff, 0xf7, 0x7f, rough]);
+    let mirror = surfaces_of(5);
+    let far = all_of(&gpu, size, TRACED[0], &[0x4900u16, 0].map(u16::to_le_bytes).concat());
+    let chance = |i: u32, picture: u32| {
+        let mut x = (i ^ picture.wrapping_mul(0x85eb_ca6b)).wrapping_mul(0x9e37_79b9) ^ 0x5bd1_e995;
+        x = (x ^ (x >> 15)).wrapping_mul(0x2c1b_3c6d);
+        x = (x ^ (x >> 12)).wrapping_mul(0x297a_2d39);
+        x ^ (x >> 15)
+    };
+    let light_of = |w: u32| f64::from(w >> 9 & 511) * 2f64.powi((w >> 27) as i32 - 24);
+    // One picture: its light, its frame, where the camera is, its scale. What is laid into the engine's targets comes back.
+    let step = |past: &mut Option<Past>, light: &dyn Fn(u32) -> u32, surfaces: &ID3D12Resource, now: u64, x: f32, scale: f32, far: Option<&ID3D12Resource>, show: bool| {
+        let texels: Vec<[u8; 4]> = (0..count as u32).map(|i| light(i).to_le_bytes()).collect();
+        let output = tex(&gpu, size, WORDS, &texels.iter().map(|t| &t[..]).collect::<Vec<_>>());
+        let scales = buffer(&gpu, &[1f32, scale].map(f32::to_le_bytes).concat());
+        let turn = Past::turn(past, &gpu.device, size, view_from(x), now).unwrap().unwrap();
+        let what = Energy {
+            reads: [(&output, WORDS), (&rays, WORDS), (surfaces, DXGI_FORMAT_R8G8B8A8_UNORM)],
+            exposure: None,
+            writes: [(&output, WORDS); 2],
+            scales: va(&scales),
+            frame: va(&scales),
+            counted: None,
+            size,
+            half: false,
+            finite: true,
+            rough: ROUGH,
+            alike: ALIKE,
+            calm: 0.0,
+            calm_from: CALM_FROM,
+        };
+        let more = Gather { depth: (&depth, DXGI_FORMAT_R32_FLOAT), far, view: view_from(x), turn, most: 16, show };
+        gpu.run(|list| gather(&gpu.device, list, &what, &more).unwrap());
+        words(&gpu, &output, size)
+    };
+    let inner = |i: usize| (8..size[0] - 8).contains(&(i as u32 % size[0])) && (8..size[1] - 8).contains(&(i as u32 / size[0]));
+    let of = |words: &[u32]| {
+        let light: Vec<f64> = words.iter().enumerate().filter(|(i, _)| inner(*i)).map(|(_, &w)| light_of(w)).collect();
+        let mean = light.iter().sum::<f64>() / light.len() as f64;
+        (mean, (light.iter().map(|l| (l - mean).powi(2)).sum::<f64>() / light.len() as f64).sqrt())
+    };
+
+    // Grain: half the rays meet a light of 4.0, or one of sixteen.
+    for one_of in [2, 16] {
+        let mut past = None;
+        let grain = |now: u32| move |i: u32| if chance(i, now).is_multiple_of(one_of) { FOUR } else { 0 };
+        let (mut before, mut after) = ((0.0, 0.0), (0.0, 0.0));
+        for now in 0..40u32 {
+            let got = step(&mut past, &grain(now), &mirror, now.into(), 0.0, 1.0, Some(&far), false);
+            let raw: Vec<u32> = (0..count as u32).map(grain(now)).collect();
+            if now == 0 {
+                assert_eq!(got, raw, "the first picture is as it came");
+            }
+            if now >= 24 {
+                let ([a, b], [c, d]) = ([of(&raw).0, of(&raw).1], [of(&got).0, of(&got).1]);
+                before = (before.0 + a / 16.0, before.1 + b / 16.0);
+                after = (after.0 + c / 16.0, after.1 + d / 16.0);
+            }
+        }
+        println!("gathered, one of {one_of}: before {before:?}, now {after:?}");
+        assert!((after.0 / before.0 - 1.0).abs() < 0.1, "as bright as it was: {before:?}, {after:?}");
+        assert!(after.1 < 0.35 * before.1, "far less grain: {before:?}, {after:?}");
+    }
+
+    // Light that goes out leaves no trail, and one that is the same in another scale is there at once.
+    let mut past = None;
+    for now in 0..20 {
+        step(&mut past, &|_| FOUR, &mirror, now, 0.0, 1.0, Some(&far), false);
+    }
+    let got = of(&step(&mut past, &|_| 0x9c02_0100, &mirror, 20, 0.0, 2.0, Some(&far), false));
+    assert!((got.0 - 8.0).abs() < 0.05, "{got:?}");
+    let mut left = Vec::new();
+    for now in 21..33 {
+        left.push(of(&step(&mut past, &|_| 0, &mirror, now, 0.0, 2.0, Some(&far), false)).0);
+    }
+    println!("a light goes out: {left:?}");
+    assert!(left[7] < 0.1 * 8.0 && left[11] < 0.03 * 8.0, "{left:?}");
+
+    // A step aside. The wall is 10 m away: 10 * 2 / 64 m is a pixel on it. What a mirror shows from 10 m behind it moves half as far.
+    let pixel = 10.0 * 2.0 / 64.0;
+    for (rough, steps, moves) in [(5u8, 2.0f32, 1u32), (220, 1.0, 1)] {
+        let surfaces = surfaces_of(rough);
+        let mut past = None;
+        let edge = |at: u32| move |i: u32| if i % 64 < at { FOUR } else { ONE };
+        for now in 0..12u32 {
+            let at = 48 - now * moves;
+            let got = step(&mut past, &edge(at), &surfaces, now.into(), now as f32 * steps * pixel, 1.0, Some(&far), false);
+            for (i, &word) in got.iter().enumerate().filter(|(i, _)| inner(*i)) {
+                let there = light_of(edge(at)(i as u32));
+                assert!((light_of(word) - there).abs() < 0.1 * there, "{rough}, picture {now}, {}: {} is not {there}", i % 64, light_of(word));
+            }
+        }
+    }
+
+    // A frame that is left out, or another size, begins anew; one frame has one turn.
+    let mut past = None;
+    step(&mut past, &|_| FOUR, &mirror, 5, 0.0, 1.0, None, false);
+    assert!(Past::turn(&mut past, &gpu.device, size, view(), 5).unwrap().is_none());
+    assert!(Past::turn(&mut past, &gpu.device, size, view(), 6).unwrap().unwrap().old.is_some());
+    assert!(Past::turn(&mut past, &gpu.device, size, view(), 8).unwrap().unwrap().old.is_none());
+    assert!(Past::turn(&mut past, &gpu.device, [32, 32], view(), 9).unwrap().unwrap().old.is_none());
+
+    // The colours for looking into it: red at first, then green.
+    let mut past = None;
+    let colours = |w: u32| [w & 511, w >> 9 & 511, w >> 18 & 511];
+    let first = step(&mut past, &|_| ONE, &mirror, 0, 0.0, 1.0, None, true)[count / 2 + 32];
+    let mut last = 0;
+    for now in 1..20 {
+        last = step(&mut past, &|_| ONE, &mirror, now, 0.0, 1.0, None, true)[count / 2 + 32];
+    }
+    assert!(colours(first)[0] > 0 && colours(first)[1] == 0 && colours(last)[0] == 0 && colours(last)[1] > 0, "{first:x} {last:x}");
+    assert!(gpu.complaints().is_empty(), "{:?}", gpu.complaints());
+}

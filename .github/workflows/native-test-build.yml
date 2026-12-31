@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  TAG: v0.5.0-calm.2
+  TAG: v0.5.0-gather.1
   CARGO_TERM_COLOR: never
 
 defaults:
@@ -30,7 +30,7 @@ jobs:
         env:
           TEQUILA_TEST_WARP: "1"
         run: |
-          cargo test --locked --manifest-path crates/tequila-pc/Cargo.toml --lib --target x86_64-pc-windows-msvc render::raw::tests -- --nocapture --test-threads=1 2>&1 | Tee-Object -FilePath test.txt
+          cargo test --locked --manifest-path crates/tequila-pc/Cargo.toml --lib --target x86_64-pc-windows-msvc -- render::raw::tests render::rr::reflections --nocapture --test-threads=1 2>&1 | Tee-Object -FilePath test.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # (Without a device the tests pass by: this line is only there if the shader ran.)
           if (-not (Select-String -Path test.txt -Pattern '^weighed|weighed 0' -Quiet)) { throw 'the shader did not run' }
@@ -63,17 +63,23 @@ jobs:
           Copy-Item engine-src\native\target\x86_64-pc-windows-msvc\release\water-native.exe out\engine\
           Copy-Item LICENSE, ATTRIBUTION.md out\
           Copy-Item licenses out\licenses -Recurse
-          foreach ($one in @(@('strong', '-0.1'), @('soft', '-0.05'))) {
-            Set-Content -Encoding ascii "out\Water-calm-$($one[0]).bat" "@echo off`r`ncd /d `"%~dp0`"`r`nset LARP_RR_RAW_CALM=1`r`nset LARP_RR_RAW_CALM_FROM=$($one[1])`r`nstart `"`" Water.exe"
+          $sets = [ordered]@{
+            'Water-gather'        = 'LARP_RR_RAW_HISTORY=16'
+            'Water-gather-strong' = 'LARP_RR_RAW_HISTORY=32', 'LARP_RR_RAW_CALM=1', 'LARP_RR_RAW_CALM_FROM=-0.05'
+            'Water-gather-colors' = 'LARP_RR_RAW_HISTORY=16', 'LARP_RR_RAW_SHOW=1'
           }
-          Compress-Archive out\* water-native-calm.zip
-          (Get-FileHash water-native-calm.zip -Algorithm SHA256).Hash.ToLower() + '  water-native-calm.zip' | Set-Content -Encoding ascii SHA256SUMS.txt
+          foreach ($name in $sets.Keys) {
+            $lines = @('@echo off', 'cd /d "%~dp0"') + @($sets[$name] | ForEach-Object { "set $_" }) + 'start "" Water.exe'
+            Set-Content -Encoding ascii "out\$name.bat" ($lines -join "`r`n")
+          }
+          Compress-Archive out\* water-native-test.zip
+          (Get-FileHash water-native-test.zip -Algorithm SHA256).Hash.ToLower() + '  water-native-test.zip' | Set-Content -Encoding ascii SHA256SUMS.txt
           Get-ChildItem out -Recurse | Select-Object FullName, Length
       - uses: actions/upload-artifact@v4
         with:
-          name: water-native-calm
+          name: water-native-test
           path: |
-            water-native-calm.zip
+            water-native-test.zip
             SHA256SUMS.txt
 
   release:
@@ -84,7 +90,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: water-native-calm
+          name: water-native-test
       - name: Pre-release
         shell: bash
         env:
@@ -93,17 +99,17 @@ jobs:
           cat > notes.md <<'N'
           Unofficial test build of Water 0.5.0's **Native mode** alone. Not yet tried in the game.
 
-          **What is new:** `LARP_RR_RAW_CALM_FROM` sets the roughness from which grain in reflections is evened out with Max Ray Tracing, so that polished surfaces can have it too. Without it nothing changes.
-
-          **Since calm.1:** it can be below 0. There `0` did almost nothing on the smoothest surfaces (polished tiles, gold); `-0.1` counts in full on all of them.
+          **What is new:** with Max Ray Tracing, `LARP_RR_RAW_HISTORY` gathers the reflections of solid things over so many pictures, which the game's own history does without that option. Without the variable nothing changes. It takes more card memory (about 65 MB at 1920x1080 before upscaling), and may leave short trails behind what moves.
 
           **To use it** (Water 0.5.0 is needed):
           1. Close the game and the launcher, and keep a copy of `engine\water-native.exe`.
-          2. Extract `water-native-calm.zip` over the Water folder.
-          3. Start `Water-calm-strong.bat`. If reflections get too soft, try `Water-calm-soft.bat`.
+          2. Extract `water-native-test.zip` over the Water folder.
+          3. Start `Water-gather.bat`. `Water-gather-strong.bat` does more and is softer.
+
+          `Water-gather-colors.bat` is for finding faults: reflections turn green where they are gathered, and red where they are not.
 
           To go back, put your copy of `water-native.exe` in its place again. Native may prepare its shaders once more.
 
           No game files are in it. GPL-3.0-or-later; the source is the commit of this tag.
           N
-          gh release create "$TAG" water-native-calm.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Water Native test: less grain on polished surfaces" --notes-file notes.md
+          gh release create "$TAG" water-native-test.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Water Native test: reflections gathered over pictures" --notes-file notes.md

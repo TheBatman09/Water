@@ -1391,6 +1391,8 @@ Milliseconds for the draws of a frame by day, without their pixels (RTX 4080), a
 | `LARP_RR_WATER=0`, `LARP_RR_GPU_DISTANCE=0`, `LARP_RR_SPECULAR_MOTION=0` | Ray Reconstruction is not told of visible water, of the reflections' distances as the card has them, or of their motion (which needs those distances) |
 | `LARP_RR_RAW_CALM=0` to `1` | Max Ray Tracing: so much of the grain in what satin surfaces mirror is evened out (0.85; `0`: every ray as it came) (Water) |
 | `LARP_RR_RAW_CALM_FROM=-0.1` to `1` | Max Ray Tracing: the roughness from which that counts (0.1), whole 0.1 further on; less takes in polished tiles and walls and makes their reflections softer, `-0.1` is whole on all surfaces, mirrors too (Water) |
+| `LARP_RR_RAW_HISTORY=0` to `64` | Max Ray Tracing: the reflections of solid things are gathered over so many pictures (0: not; 32 bytes of card memory a pixel that is drawn; `raw_history.hlsl`) (Water) |
+| `LARP_RR_RAW_SHOW=1` | with that, for looking into it: what is gathered is green, what has only this picture's rays is red (Water) |
 | `LARP_PC_FETCH_BACK=1` | all textures of the files move into new memory when Windows moved 192 MiB or more out of the card and there is room again (Water: off by default, as in Darner) |
 | `LARP_PT_SMALL_SHADOWS=0`, `=1` | things come into the ray-traced scene from no farther away while Path Tracing Full traces the sun; or from twice as far on a card with less than 10 GiB, too (Water) |
 | `LARP_PC_RENDER_WAIT=0` | a draw whose pipeline is not made yet is left out instead of waiting up to 60 s |
