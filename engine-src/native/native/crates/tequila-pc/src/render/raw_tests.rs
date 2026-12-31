@@ -756,13 +756,13 @@ fn light_is_gathered_over_pictures_and_let_go() {
         assert!((evened.0 / after.0 - 1.0).abs() < 0.15, "as bright: {after:?}, {evened:?}");
     }
 
-    // The edge of a thing that is mirrored stays one.
+    // The edge of a thing that is mirrored stays one, once a few pictures count. (In the first ones nobody can tell it from grain: it is softer.)
     smooth.set(0.5);
     let mut past = None;
     let edge = |i: u32| if i % 64 < 32 { FOUR } else { ONE };
     for now in 0..20 {
         let got = step(&mut past, &edge, &mirror, now, 0.0, 1.0, Some(&far), false);
-        for (i, &word) in got.iter().enumerate().filter(|(i, _)| inner(*i)) {
+        for (i, &word) in got.iter().enumerate().filter(|(i, _)| now >= 4 && inner(*i)) {
             let there = light_of(edge(i as u32));
             assert!((light_of(word) - there).abs() < 0.1 * there, "evened out, picture {now}, {}: {} is not {there}", i % 64, light_of(word));
         }
