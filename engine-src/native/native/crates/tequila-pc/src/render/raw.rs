@@ -169,37 +169,23 @@ fn calm_begins() -> f32 {
 }
 
 /// How many pictures the reflections of solid things are gathered over, at the most (`shaders/raw_history.hlsl`; 0: none, every picture's rays go on
-/// alone). `LARP_RR_RAW_HISTORY`: 0 to 64, or `off`. Water's. And what is to be said of it.
-fn history_from(said: Option<&str>) -> (u32, Option<String>) {
-    let Some(said) = said.map(|v| v.trim().to_ascii_lowercase()).filter(|v| !v.is_empty()) else { return (0, None) };
-    if said == "off" {
-        return (0, None);
-    }
-    match said.parse::<u32>() {
-        Ok(n) if n <= 64 => (n, None),
-        _ => (0, Some(format!("LARP_RR_RAW_HISTORY={said}: a number of pictures from 0 to 64, or `off`, is known; none are gathered"))),
-    }
+/// alone), and whether they show it. The settings `raw_history` and `raw_history_colors`; they count at once. Water's.
+static GATHERS: AtomicU32 = AtomicU32::new(0);
+static SHOWS: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn ask_history(pictures: u32) {
+    GATHERS.store(pictures.min(64), Relaxed);
 }
 
-/// What [`history_from`] comes to in this run.
+/// For looking into it: what is gathered is green, what has only this picture's rays is red.
+pub(crate) fn ask_show(on: bool) {
+    SHOWS.store(on, Relaxed);
+}
+
+/// [`GATHERS`], if there is a program for it.
 fn gathers() -> u32 {
-    static PICTURES: OnceLock<u32> = OnceLock::new();
-    *PICTURES.get_or_init(|| {
-        let (n, why) = history_from(std::env::var("LARP_RR_RAW_HISTORY").ok().as_deref());
-        if let Some(why) = why {
-            tracing::warn!("Max Ray Tracing: {why}");
-        }
-        if n > 0 {
-            tracing::info!("Max Ray Tracing: reflections are gathered over {n} pictures (LARP_RR_RAW_HISTORY)");
-        }
-        n
-    })
-}
-
-/// `LARP_RR_RAW_SHOW=1`, for looking into it: what is gathered is green, what has only this picture's rays is red. It needs [`gathers`].
-fn shows() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var("LARP_RR_RAW_SHOW").is_ok_and(|v| v.trim() == "1"))
+    let there = held(&PASSES).as_ref().is_some_and(|p| p.history.is_some());
+    if there { GATHERS.load(Relaxed) } else { 0 }
 }
 
 /// What [`alike_from`] comes to in this run.
@@ -601,7 +587,7 @@ struct Passes {
     energy: Pass,
     layers: Pass,
     distance: Pass,
-    /// Only with [`gathers`].
+    /// None: it could not be made, and nothing is gathered.
     history: Option<Pass>,
 }
 
@@ -614,11 +600,9 @@ fn make_passes(device: &ID3D12Device) -> Result<(), String> {
             energy: Pass::with_buffers(device, include_bytes!("../../shaders/raw_energy.dxil"), 10, 4, 2, 3)?,
             layers: Pass::with_buffers(device, include_bytes!("../../shaders/raw_layers.dxil"), 4, 2, 2, 1)?,
             distance: Pass::shared(device, include_bytes!("../../shaders/raw_distance.dxil"), 18, 4, 1)?,
-            history: if gathers() > 0 || cfg!(test) {
-                Some(Pass::with_buffers(device, include_bytes!("../../shaders/raw_history.dxil"), 32, 6, 3, 2)?)
-            } else {
-                None
-            },
+            history: Pass::with_buffers(device, include_bytes!("../../shaders/raw_history.dxil"), 32, 6, 3, 2)
+                .inspect_err(|why| fails(None, &format!("reflections cannot be gathered: {why}")))
+                .ok(),
         });
     }
     Ok(())
@@ -1222,6 +1206,13 @@ impl Recorder {
             };
             // (Without it the light of this picture goes on alone.)
             let most = gathers();
+            if most == 0 {
+                // (Turned off: what it kept goes once the card is done with it.)
+                let left = held(&PAST).take();
+                if let Some(left) = left {
+                    held(&FRAMES).leave(left.textures);
+                }
+            }
             let behind = if most > 0 { self.behind(pipe, size, now) } else { Ok(None) };
             let behind = behind.unwrap_or_else(|why| {
                 fails(None, &why);
@@ -1230,7 +1221,7 @@ impl Recorder {
             read.extend(behind.iter().map(|(depth, ..)| depth.tex.clone()));
             let past = behind.as_ref().map(|(depth, far, view)| {
                 let turn = Past::turn(&mut held(&PAST), &r.device, size, *view, now)?;
-                Ok::<_, String>(turn.map(|turn| Gather { depth: depth.seen(), far: far.as_ref(), view: *view, turn, most, show: shows() }))
+                Ok::<_, String>(turn.map(|turn| Gather { depth: depth.seen(), far: far.as_ref(), view: *view, turn, most, show: SHOWS.load(Relaxed) }))
             });
             let past = past.transpose().unwrap_or_else(|why| {
                 fails(None, &why);
@@ -1245,7 +1236,7 @@ impl Recorder {
                     done = gather(&r.device, list, &what, past);
                     static SAID: AtomicBool = AtomicBool::new(false);
                     if done.is_ok() && past.turn.old.is_some() && !SAID.swap(true, Relaxed) {
-                        tracing::info!(distances = past.far.is_some(), ?size, "Max Ray Tracing: reflections are gathered now");
+                        tracing::info!(most, distances = past.far.is_some(), ?size, "Max Ray Tracing: reflections are gathered now");
                     }
                 }
             });

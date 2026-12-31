@@ -223,6 +223,10 @@ pub enum Ours {
     CutsceneBars,
     /// Light from walls and floors is kept from more frames, and steadier (`render::renewed`): 0 the title's own way, 1 on.
     SteadyLight,
+    /// Over how many pictures Max Ray Tracing's reflections are gathered (`render::raw`; 0: none). Water's.
+    RawHistory,
+    /// What is gathered so is shown in colours. Water's.
+    RawShow,
     /// Threads that compile pipelines before play (0: all but two).
     PreloadWorkers,
     /// The light of the finished picture on a screen in HDR, times this.
@@ -393,7 +397,7 @@ impl Ours {
     /// What it is if nothing is chosen.
     pub const fn usual(self) -> &'static str {
         match self {
-            Self::DolbyVision | Self::SteadyLight => "off",
+            Self::DolbyVision | Self::SteadyLight | Self::RawHistory | Self::RawShow => "off",
             Ours::PadFirstPerson | Ours::AntiLag2 => "off",
             Ours::Adapter => "Windows' choice",
             Ours::DarkTitle => "auto",
@@ -2378,6 +2382,27 @@ pub const SETTINGS: &[Setting] = &[
         SWITCH,
         When::Start("the program for it is chosen before the pipelines are made"),
         Some("LARP_STEADY_INDIRECT_LIGHT"),
+    ),
+    ours(
+        "raw_history",
+        "Reflection Accumulation",
+        "Max Ray Tracing: blends reflections over so many frames to remove grain. More is cleaner, but may leave trails. Counts at once.",
+        Ours::RawHistory,
+        &[
+            c("off", 0.0), c("2", 2.0), c("4", 4.0), c("6", 6.0), c("8", 8.0), c("12", 12.0), c("16", 16.0), c("20", 20.0), c("24", 24.0),
+            c("28", 28.0), c("32", 32.0), c("40", 40.0), c("48", 48.0), c("56", 56.0), c("64", 64.0),
+        ],
+        When::Now,
+        Some("LARP_RR_RAW_HISTORY"),
+    ),
+    ours(
+        "raw_history_colors",
+        "Reflection Accumulation Colors",
+        "A check for the row above: accumulated reflections turn green, those of one frame alone red. Leave it off to play.",
+        Ours::RawShow,
+        SWITCH,
+        When::Now,
+        Some("LARP_RR_RAW_SHOW"),
     ),
     ours(
         "preload_workers",

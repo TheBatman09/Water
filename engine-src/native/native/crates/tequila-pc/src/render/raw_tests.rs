@@ -654,15 +654,6 @@ fn ray_tracing_off_keeps_raw_and_ray_reconstruction_inactive() {
     assert!(!rr::usable(false, true, false, || panic!("not asked while it is not wanted")));
 }
 
-#[test]
-fn how_many_pictures_are_gathered() {
-    assert_eq!([None, Some(" "), Some("OFF"), Some("0"), Some(" 16 "), Some("64")].map(history_from), [0, 0, 0, 0, 16, 64].map(|n| (n, None)));
-    for wrong in ["65", "-1", "many"] {
-        let (n, why) = history_from(Some(wrong));
-        assert!(n == 0 && why.unwrap().contains(wrong));
-    }
-}
-
 /// [`view`], from a place `x` to the right.
 fn view_from(x: f32) -> View {
     let mut words = [0f32; 512];
