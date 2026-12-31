@@ -49,6 +49,7 @@ static const float3 LUMA = float3(0.2125, 0.7154, 0.0721);
 #define SIDE 14
 groupshared float4 tile_light[SIDE * SIDE]; // and how bright; less than nought: no ray
 groupshared uint tile_face[SIDE * SIDE];
+groupshared uint tile_kind[SIDE * SIDE];
 
 uint pack_title_rgb9e5(float3 color) {
     color = float3(color.r > 0.0 ? min(color.r, 65408.0) : 0.0,
@@ -105,9 +106,14 @@ bool alike(uint face, float3 n, float rough, float2 limits) {
     return abs(rough_of(face) - rough) <= limits.x && dot(decode_normal(face), n) >= limits.y;
 }
 
-bool traced(uint2 p) {
+// Satin and matte things have a ray in some pixels and the light of a probe in the others, by a throw of dice in every pixel and picture
+// (CS_GenerateMaterialMasks). What evened that out is gone with Max Ray Tracing. So the light of both is gathered, where both are.
+#define NOTHING 0u
+#define RAY 1u
+#define PROBE 2u
+uint kind_of(uint2 p) {
     uint word = rays[(flags & HALF_RAYS) != 0u ? p >> 1 : p];
-    return word != 0xffffffffu && (word & 0x20000000u) == 0u;
+    return word == 0xffffffffu ? PROBE : (word & 0x20000000u) == 0u ? RAY : NOTHING;
 }
 
 float distance_of(float depth) {
@@ -177,7 +183,7 @@ float3 evened(uint2 p, uint4 h, float count) {
 void lay(uint2 p) {
     uint4 h = gathered[p];
     float count = count_of(h.y);
-    if (count <= 0.0 || !traced(p)) return;
+    if (count <= 0.0 || kind_of(p) == NOTHING) return;
     float3 light = light_of(h);
     [branch] if (smooth > 0.0) light = evened(p, h, count);
     if ((flags & SHOW) != 0u) {
@@ -205,15 +211,18 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
         int2 q = base + int2(i % SIDE, i / SIDE);
         float4 light = float4(0.0, 0.0, 0.0, -1.0);
         uint face = 0u;
+        uint kind = NOTHING;
         if (all(q >= 0) && all(q < int2(width, height))) {
             face = face_at(q);
-            if (traced(q)) {
+            kind = kind_of(q);
+            if (kind != NOTHING) {
                 light.rgb = unpack_rgb9e5(lit[q]);
                 light.a = dot(light.rgb, LUMA);
             }
         }
         tile_light[i] = light;
         tile_face[i] = face;
+        tile_kind[i] = kind;
     }
     GroupMemoryBarrierWithGroupSync();
     if (!inside) return;
@@ -239,13 +248,23 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
         }
     }
 
+    // Whether there are rays and probes around here, on the same thing.
+    uint kinds = NOTHING;
+    [loop] for (y = -3; y <= 3; ++y) {
+        [loop] for (x = -3; x <= 3; ++x) {
+            int at = middle + y * SIDE + x;
+            if (alike(tile_face[at], n, rough, limits)) kinds |= tile_kind[at];
+        }
+    }
+    bool mixed = kinds == (RAY | PROBE);
+
     // How bright it is around here now, and how uneven.
     float3 sums = 0.0;
     [loop] for (y = -3; y <= 3; ++y) {
         [loop] for (x = -3; x <= 3; ++x) {
             int at = middle + y * SIDE + x;
             float bright = tile_light[at].a;
-            if (bright >= 0.0 && alike(tile_face[at], n, rough, limits)) sums += float3(1.0, bright, bright * bright);
+            if (bright >= 0.0 && (mixed || tile_kind[at] == RAY) && alike(tile_face[at], n, rough, limits)) sums += float3(1.0, bright, bright * bright);
         }
     }
 
@@ -346,7 +365,9 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
     // The less sure it is where it was, the less the past is worth. (What does not fit goes by itself, above.)
     count = min(count, max(float(most) / (1.0 + 0.05 * apart), min(float(most), 8.0)));
     float4 own = tile_light[middle];
-    if (own.a >= 0.0) {
+    // (A probe's light alone stays as it is, unless rays were gathered here before.)
+    uint own_kind = tile_kind[middle];
+    if (own.a >= 0.0 && (own_kind == RAY || mixed || count > 0.0)) {
         count = min(count, float(most) - 1.0) + 1.0;
         light = lerp(light, own.rgb, rcp(count));
     }

@@ -673,7 +673,7 @@ fn light_is_gathered_over_pictures_and_let_go() {
     let size = [64, 48];
     let count = (size[0] * size[1]) as usize;
     let depth = all_of(&gpu, size, DXGI_FORMAT_R32_FLOAT, &0.01f32.to_le_bytes());
-    let rays = all_of(&gpu, size, WORDS, &RAY.to_le_bytes());
+    let rays = std::cell::RefCell::new(all_of(&gpu, size, WORDS, &RAY.to_le_bytes()));
     let surfaces_of = |rough: u8| all_of(&gpu, size, DXGI_FORMAT_R8G8B8A8_UNORM, &[0xff, 0xf7, 0x7f, rough]);
     let mirror = surfaces_of(5);
     // What the wall shows is flat too, and 10 m from it: towards the edges of the picture rays go further.
@@ -700,8 +700,9 @@ fn light_is_gathered_over_pictures_and_let_go() {
         let output = tex(&gpu, size, WORDS, &texels.iter().map(|t| &t[..]).collect::<Vec<_>>());
         let scales = buffer(&gpu, &[1f32, scale].map(f32::to_le_bytes).concat());
         let turn = Past::turn(past, &gpu.device, size, view_from(x), now).unwrap().unwrap();
+        let rays = rays.borrow();
         let what = Energy {
-            reads: [(&output, WORDS), (&rays, WORDS), (surfaces, DXGI_FORMAT_R8G8B8A8_UNORM)],
+            reads: [(&output, WORDS), (&*rays, WORDS), (surfaces, DXGI_FORMAT_R8G8B8A8_UNORM)],
             exposure: None,
             writes: [(&output, WORDS); 2],
             scales: va(&scales),
@@ -785,6 +786,39 @@ fn light_is_gathered_over_pictures_and_let_go() {
         assert!((after.0 / before.0 - 1.0).abs() < 0.1, "as bright as it was: {before:?}, {after:?}");
         assert!(after.1 < most_left * before.1, "far less grain: {before:?}, {after:?}");
     }
+    smooth.set(0.0);
+
+    // A matte wall: a ray in every other pixel by chance, which finds it dark, and a probe's bright light in the rest. Both make one even light.
+    for (part, most_left) in [(0.0, 0.35), (0.5, 0.2)] {
+        smooth.set(part);
+        let (mut past, matte) = (None, surfaces_of(160));
+        let (mut before, mut after) = ((0.0, 0.0), (0.0, 0.0));
+        for now in 0..40u32 {
+            let dice = |i: u32| chance(i, now + 500).is_multiple_of(2);
+            let words: Vec<[u8; 4]> = (0..count as u32).map(|i| if dice(i) { NONE } else { RAY }.to_le_bytes()).collect();
+            rays.replace(tex(&gpu, size, WORDS, &words.iter().map(|w| &w[..]).collect::<Vec<_>>()));
+            let light = |i: u32| if dice(i) { FOUR } else { ONE };
+            let got = of(&step(&mut past, &light, &matte, now.into(), 0.0, 1.0, Some(&far), false));
+            let raw = of(&(0..count as u32).map(light).collect::<Vec<_>>());
+            if now >= 24 {
+                before = (before.0 + raw.0 / 16.0, before.1 + raw.1 / 16.0);
+                after = (after.0 + got.0 / 16.0, after.1 + got.1 / 16.0);
+            }
+        }
+        println!("rays and probes by chance, evened out by {part}: before {before:?}, now {after:?}");
+        assert!((after.0 / before.0 - 1.0).abs() < 0.1, "as bright as it was: {before:?}, {after:?}");
+        assert!(after.1 < most_left * before.1, "far less grain: {before:?}, {after:?}");
+    }
+    // Where there are only probes nothing is touched, nor where nothing was traced for want of rays.
+    for word in [NONE, FILLED] {
+        rays.replace(all_of(&gpu, size, WORDS, &word.to_le_bytes()));
+        let mut past = None;
+        for now in 0..4u32 {
+            let light = |i: u32| if chance(i, now).is_multiple_of(2) { FOUR } else { ONE };
+            assert_eq!(step(&mut past, &light, &mirror, now.into(), 0.0, 1.0, Some(&far), false), (0..count as u32).map(light).collect::<Vec<_>>());
+        }
+    }
+    rays.replace(all_of(&gpu, size, WORDS, &RAY.to_le_bytes()));
     smooth.set(0.0);
 
     // The edge of a thing that is mirrored stays one, once a few pictures count. (In the first ones nobody can tell it from grain: it is softer.)
