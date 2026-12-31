@@ -5,7 +5,7 @@ name: Native test build
 on:
   push:
     branches: [claude/confident-darwin-xiomrc]
-    paths: [.github/workflows/native-test-build.yml]
+    paths: [.github/workflows/native-test-build.yml, engine-src/native/native/crates/tequila-pc/shaders/raw_*]
 
 permissions:
   contents: read

@@ -35,7 +35,7 @@ Texture2D<float4> material : register(t0);
 Texture2D<float> depth_in : register(t1);
 Texture2D<uint> rays : register(t2);
 Texture2D<float2> far_in : register(t3);
-// A texel: red and green; blue and how many pictures; the surface as `material` has it; how far it is, and the scale of its light (log2).
+// A texel: red and green; blue, how many pictures (in quarters) and how uneven the light is around here (its spread over its mean); the surface as `material` has it; how far it is, and the scale of its light (log2).
 Texture2D<uint4> past : register(t4);
 Texture2D<uint4> gathered : register(t5);
 ByteAddressBuffer scales_buf : register(t6);
@@ -79,6 +79,14 @@ uint face_at(uint2 p) {
     return b.r | (b.g << 8) | (b.b << 16) | (b.a << 24);
 }
 
+float count_of(uint word) {
+    return float((word >> 16) & 255u) / 4.0;
+}
+
+float uneven_of(uint word) {
+    return float(word >> 24) / 16.0;
+}
+
 float rough_of(uint face) {
     return float(face >> 24) / 255.0;
 }
@@ -107,7 +115,7 @@ float3 to_old(float4 v) {
 
 void lay(uint2 p) {
     uint4 h = gathered[p];
-    float count = f16tof32(h.y >> 16);
+    float count = count_of(h.y);
     if (count <= 0.0 || !traced(p)) return;
     float3 light = float3(f16tof32(h.x), f16tof32(h.x >> 16), f16tof32(h.y));
     if ((flags & SHOW) != 0u) {
@@ -171,8 +179,13 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
         }
     }
 
+    float mean = sums.x > 0.0 ? sums.y / sums.x : 0.0;
+    float spread = sums.x > 0.0 ? sqrt(max(sums.z / sums.x - mean * mean, 0.0)) : 0.0;
+    float uneven_now = mean > 0.0 ? min(spread / mean, 15.0) : 0.0;
+
     float3 light = 0.0;
     float count = 0.0;
+    float uneven = 0.0;
     float speed = 0.0;
     [branch] if ((flags & PAST) != 0u) {
         float3 ray = float3(ndc_of(p) / float2(scale_x, scale_y), -1.0);
@@ -222,31 +235,35 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
                 if (w <= 0.0 || any(q < 0) || any(q >= int2(width, height))) continue;
                 uint4 h = past[q];
                 float hz = f16tof32(h.w);
-                float n_h = f16tof32(h.y >> 16);
+                float n_h = count_of(h.y);
                 if (!(hz > 0.0) || !(n_h > 0.0) || !alike(h.z, n, rough)) continue;
                 // It has to lie in the plane of this one.
                 float3 was = float3(ndc_of(q) / old_lens, -1.0) * hz;
                 if (abs(dot(was - surface, facing)) > 0.02 + 0.03 * z) continue;
                 light += w * exp2(scale - f16tof32(h.w >> 16)) * float3(f16tof32(h.x), f16tof32(h.x >> 16), f16tof32(h.y));
                 count += w * n_h;
+                uneven += w * uneven_of(h.y);
                 weight += w;
             }
             if (weight > 0.1 && all(isfinite(light))) {
                 light /= weight;
                 count /= weight;
+                uneven /= weight;
             } else {
                 light = 0.0;
                 count = 0.0;
+                uneven = 0.0;
             }
         }
-        // What no longer fits what is seen around here goes, but not at once: a rare bright ray is no reason to forget.
+        // What no longer fits what is seen around here goes, but not at once. Where few rays meet a bright light, none doing so for a picture is
+        // no change: there it goes with its age alone.
         float bright = dot(light, LUMA);
         if (sums.x > 0.0 && bright > 0.0) {
-            float mean = sums.y / sums.x;
-            float spread = sqrt(max(sums.z / sums.x - mean * mean, 0.0));
-            light *= lerp(bright, clamp(bright, mean - spread, mean + spread), 0.25) / bright;
+            float gone = 0.25 / (1.0 + uneven * uneven);
+            light *= lerp(bright, clamp(bright, mean - spread, mean + spread), gone) / bright;
         }
     }
+    uneven = count > 0.0 ? (mean > 0.0 ? lerp(uneven, uneven_now, 0.125) : uneven) : uneven_now;
     // The faster it moves, the less the past is worth.
     count = min(count, max(float(most) / (1.0 + 0.25 * speed), 1.0));
     float4 own = tile_light[middle];
@@ -255,5 +272,5 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
         light = lerp(light, own.rgb, rcp(count));
     }
     uint3 half_light = f32tof16(min(light, 65000.0));
-    gather[p] = uint4(half_light.r | (half_light.g << 16), half_light.b | (f32tof16(count) << 16), face, f32tof16(z) | (scale_bits << 16));
+    gather[p] = uint4(half_light.r | (half_light.g << 16), half_light.b | (min(uint(count * 4.0 + 0.5), 255u) << 16) | (min(uint(uneven * 16.0 + 0.5), 255u) << 24), face, f32tof16(z) | (scale_bits << 16));
 }
