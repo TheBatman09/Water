@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  TAG: v0.5.0-gather.2
+  TAG: v0.5.0-gather.3
   CARGO_TERM_COLOR: never
 
 defaults:
@@ -99,8 +99,9 @@ jobs:
           cat > notes.md <<'N'
           Unofficial test build of Water 0.5.0's **Native mode** alone. Not yet tried in the game.
 
-          **What is new:** two rows in F10, Ray Tracing, below Max Ray Tracing. They count at once and are kept in `settings.ini`.
+          **What is new:** three rows in F10, Ray Tracing, below Max Ray Tracing. They count at once and are kept in `settings.ini`.
           - **Reflection Accumulation** (off, 2 to 64 frames; off at first): blends the reflections of solid things over so many frames, against grain. More is cleaner, but may leave trails. It takes more card memory (about 65 MB at 1920x1080 before upscaling).
+          - **Reflection Smoothing** (0 to 100%; 50% at first): new in this build. Evens out the still grain that the accumulation leaves. More is smoother, but softer. It does nothing while the accumulation is off.
           - **Reflection Accumulation Colors**: for finding faults. Reflections turn green where they are accumulated, and red where they are not.
 
           **To use it** (Water 0.5.0 is needed):

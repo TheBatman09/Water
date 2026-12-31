@@ -29,7 +29,8 @@ cbuffer Set : register(b0) {
     float4 old_back;
     float2 old_lens;
     float depth_scale;
-    uint unused;
+    /// How much of the grain that is left is evened out when it is laid (0 to 1).
+    float smooth;
 };
 Texture2D<float4> material : register(t0);
 Texture2D<float> depth_in : register(t1);
@@ -113,11 +114,46 @@ float3 to_old(float4 v) {
     return float3(dot(old_right, v), dot(old_up, v), dot(old_back, v));
 }
 
+float3 light_of(uint4 h) {
+    return float3(f16tof32(h.x), f16tof32(h.x >> 16), f16tof32(h.y));
+}
+
+// What is left of the grain stands nearly still, and Ray Reconstruction takes it for something that is there. So it is evened out with the pixels
+// alike around, as far as they differ by no more than so many pictures leave: what differs by more is what is mirrored. The history keeps it as it was.
+float3 evened(uint2 p, uint4 h, float count) {
+    float3 own = light_of(h);
+    float z = f16tof32(h.w);
+    float3 n = decode_normal(h.z);
+    float rough = rough_of(h.z);
+    float4 near[49]; // and its weight by place alone; 0: another thing
+    float2 around = 0.0;
+    [loop] for (int i = 0; i < 49; ++i) {
+        int2 by = int2(i % 7, i / 7) - 3;
+        int2 q = int2(p) + by;
+        near[i] = 0.0;
+        if (any(q < 0) || any(q >= int2(width, height))) continue;
+        uint4 o = gathered[q];
+        float oz = f16tof32(o.w);
+        if (count_of(o.y) <= 0.0 || abs(oz - z) > 0.02 + 0.1 * z || !alike(o.z, n, rough)) continue;
+        near[i] = float4(light_of(o), exp(-float(dot(by, by)) / 6.48));
+        if (all(abs(by) <= 1)) around += float((2 - abs(by.x)) * (2 - abs(by.y))) * float2(1.0, dot(near[i].rgb, LUMA));
+    }
+    float middle = around.x > 0.0 ? around.y / around.x : 0.0;
+    float grain = 2.0 * smooth * uneven_of(h.y) * middle / sqrt(count);
+    if (!(grain > 0.0)) return own;
+    float4 sum = 0.0;
+    [loop] for (int j = 0; j < 49; ++j) {
+        float off = (dot(near[j].rgb, LUMA) - middle) / grain;
+        sum += near[j].w * exp(-0.5 * min(off * off, 100.0)) * float4(near[j].rgb, 1.0);
+    }
+    return sum.a > 1e-6 ? lerp(own, sum.rgb / sum.a, saturate(2.0 * smooth)) : own;
+}
+
 void lay(uint2 p) {
     uint4 h = gathered[p];
     float count = count_of(h.y);
     if (count <= 0.0 || !traced(p)) return;
-    float3 light = float3(f16tof32(h.x), f16tof32(h.x >> 16), f16tof32(h.y));
+    float3 light = smooth > 0.0 ? evened(p, h, count) : light_of(h);
     if ((flags & SHOW) != 0u) {
         // Red: only this picture's ray. Green: as many pictures as may count.
         float full = saturate((count - 1.0) / max(float(most) - 1.0, 1.0));

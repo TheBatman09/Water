@@ -2001,6 +2001,8 @@
         "setting.raw_history.label": "Accumulation des reflets",
         "setting.raw_history_colors.about": "Pour vérifier la ligne du dessus : reflets accumulés en vert, reflets d'une seule image en rouge. À laisser désactivé pour jouer.",
         "setting.raw_history_colors.label": "Couleurs d'accumulation",
+        "setting.raw_history_smoothing.about": "Efface le grain fixe que laisse l'accumulation des reflets. Plus haut, c'est plus lisse, mais plus doux. Nécessite l'accumulation des reflets. Effet immédiat.",
+        "setting.raw_history_smoothing.label": "Lissage des reflets",
         "setting.ray_reconstruction.about": "DLSS cleans up ray tracing. Force on: not paused at low VRAM, also for Max RT (next start). Can overfill VRAM and stutter.",
         "setting.ray_reconstruction.label": "Ray Reconstruction",
         "setting.reflection_quality.about": "Qualité des reflets. Avec Ray Reconstruction, la part des pixels qui tracent un rayon de reflet à chaque image : bas un quart, moyen la moitié (par défaut), haut trois quarts, ultra tous. Plus haut est plus propre, plus bas est plus rapide.",

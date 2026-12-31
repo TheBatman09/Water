@@ -693,6 +693,7 @@ fn light_is_gathered_over_pictures_and_let_go() {
         x ^ (x >> 15)
     };
     let light_of = |w: u32| f64::from(w >> 9 & 511) * 2f64.powi((w >> 27) as i32 - 24);
+    let smooth = std::cell::Cell::new(0f32);
     // One picture: its light, its frame, where the camera is, its scale. What is laid into the engine's targets comes back.
     let step = |past: &mut Option<Past>, light: &dyn Fn(u32) -> u32, surfaces: &ID3D12Resource, now: u64, x: f32, scale: f32, far: Option<&ID3D12Resource>, show: bool| {
         let texels: Vec<[u8; 4]> = (0..count as u32).map(|i| light(i).to_le_bytes()).collect();
@@ -714,7 +715,7 @@ fn light_is_gathered_over_pictures_and_let_go() {
             calm: 0.0,
             calm_from: CALM_FROM,
         };
-        let more = Gather { depth: (&depth, DXGI_FORMAT_R32_FLOAT), far, view: view_from(x), turn, most: 16, show };
+        let more = Gather { depth: (&depth, DXGI_FORMAT_R32_FLOAT), far, view: view_from(x), turn, most: 16, smooth: smooth.get(), show };
         gpu.run(|list| gather(&gpu.device, list, &what, &more).unwrap());
         words(&gpu, &output, size)
     };
@@ -745,7 +746,28 @@ fn light_is_gathered_over_pictures_and_let_go() {
         println!("gathered, one of {one_of}: before {before:?}, now {after:?}");
         assert!((after.0 / before.0 - 1.0).abs() < 0.1, "as bright as it was: {before:?}, {after:?}");
         assert!(after.1 < 0.35 * before.1, "far less grain: {before:?}, {after:?}");
+        // What is left is evened out, and as bright. The history does not change by it: without it the next picture is as before.
+        smooth.set(0.5);
+        let evened = of(&step(&mut past, &grain(40), &mirror, 40, 0.0, 1.0, Some(&far), false));
+        smooth.set(0.0);
+        let again = of(&step(&mut past, &grain(41), &mirror, 41, 0.0, 1.0, Some(&far), false));
+        println!("evened out, one of {one_of}: {evened:?}, and without it {again:?}");
+        assert!(evened.1 < 0.45 * after.1 && again.1 > 0.7 * after.1, "less grain: {after:?}, {evened:?}, {again:?}");
+        assert!((evened.0 / after.0 - 1.0).abs() < 0.15, "as bright: {after:?}, {evened:?}");
     }
+
+    // The edge of a thing that is mirrored stays one.
+    smooth.set(0.5);
+    let mut past = None;
+    let edge = |i: u32| if i % 64 < 32 { FOUR } else { ONE };
+    for now in 0..20 {
+        let got = step(&mut past, &edge, &mirror, now, 0.0, 1.0, Some(&far), false);
+        for (i, &word) in got.iter().enumerate().filter(|(i, _)| inner(*i)) {
+            let there = light_of(edge(i as u32));
+            assert!((light_of(word) - there).abs() < 0.1 * there, "evened out, picture {now}, {}: {} is not {there}", i % 64, light_of(word));
+        }
+    }
+    smooth.set(0.0);
 
     // Light that goes out leaves no trail, and one that is the same in another scale is there at once.
     let mut past = None;

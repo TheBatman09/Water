@@ -225,6 +225,8 @@ pub enum Ours {
     SteadyLight,
     /// Over how many pictures Max Ray Tracing's reflections are gathered (`render::raw`; 0: none). Water's.
     RawHistory,
+    /// How much of the grain that this leaves is evened out. Water's.
+    RawSmooth,
     /// What is gathered so is shown in colours. Water's.
     RawShow,
     /// Threads that compile pipelines before play (0: all but two).
@@ -398,6 +400,7 @@ impl Ours {
     pub const fn usual(self) -> &'static str {
         match self {
             Self::DolbyVision | Self::SteadyLight | Self::RawHistory | Self::RawShow => "off",
+            Self::RawSmooth => "50%",
             Ours::PadFirstPerson | Ours::AntiLag2 => "off",
             Ours::Adapter => "Windows' choice",
             Ours::DarkTitle => "auto",
@@ -2394,6 +2397,18 @@ pub const SETTINGS: &[Setting] = &[
         ],
         When::Now,
         Some("LARP_RR_RAW_HISTORY"),
+    ),
+    ours(
+        "raw_history_smoothing",
+        "Reflection Smoothing",
+        "Evens out the still grain that Reflection Accumulation leaves. More is smoother, but softer. It needs Reflection Accumulation. Counts at once.",
+        Ours::RawSmooth,
+        &[
+            c("0%", 0.0), c("10%", 0.1), c("20%", 0.2), c("30%", 0.3), c("40%", 0.4), c("50%", 0.5), c("60%", 0.6), c("70%", 0.7), c("80%", 0.8),
+            c("90%", 0.9), c("100%", 1.0),
+        ],
+        When::Now,
+        Some("LARP_RR_RAW_HISTORY_SMOOTHING"),
     ),
     ours(
         "raw_history_colors",

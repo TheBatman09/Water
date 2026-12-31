@@ -172,9 +172,15 @@ fn calm_begins() -> f32 {
 /// alone), and whether they show it. The settings `raw_history` and `raw_history_colors`; they count at once. Water's.
 static GATHERS: AtomicU32 = AtomicU32::new(0);
 static SHOWS: AtomicBool = AtomicBool::new(false);
+/// How much of the grain that this leaves is evened out, in hundredths (`raw_history_smoothing`).
+static SMOOTHS: AtomicU32 = AtomicU32::new(50);
 
 pub(crate) fn ask_history(pictures: u32) {
     GATHERS.store(pictures.min(64), Relaxed);
+}
+
+pub(crate) fn ask_smoothing(part: f64) {
+    SMOOTHS.store((part.clamp(0.0, 1.0) * 100.0).round() as u32, Relaxed);
 }
 
 /// For looking into it: what is gathered is green, what has only this picture's rays is red.
@@ -724,6 +730,8 @@ struct Gather<'a> {
     view: View,
     turn: Turn,
     most: u32,
+    /// 0 to 1.
+    smooth: f32,
     show: bool,
 }
 
@@ -754,6 +762,7 @@ fn gather(device: &ID3D12Device, list: &ID3D12GraphicsCommandList7, e: &Energy, 
         to.copy_from_slice(&row.map(f32::to_bits));
     }
     words[28..31].copy_from_slice(&[old.projection[0][0], old.projection[1][1], lens[11]].map(f32::to_bits));
+    words[31] = g.smooth.to_bits();
     let [_, rays, surfaces] = e.reads;
     let buffers = [e.scales, e.counted.unwrap_or(e.scales)];
     let groups = e.size.map(|n| n.div_ceil(8));
@@ -1221,7 +1230,7 @@ impl Recorder {
             read.extend(behind.iter().map(|(depth, ..)| depth.tex.clone()));
             let past = behind.as_ref().map(|(depth, far, view)| {
                 let turn = Past::turn(&mut held(&PAST), &r.device, size, *view, now)?;
-                Ok::<_, String>(turn.map(|turn| Gather { depth: depth.seen(), far: far.as_ref(), view: *view, turn, most, show: SHOWS.load(Relaxed) }))
+                Ok::<_, String>(turn.map(|turn| Gather { depth: depth.seen(), far: far.as_ref(), view: *view, turn, most, smooth: SMOOTHS.load(Relaxed) as f32 / 100.0, show: SHOWS.load(Relaxed) }))
             });
             let past = past.transpose().unwrap_or_else(|why| {
                 fails(None, &why);
