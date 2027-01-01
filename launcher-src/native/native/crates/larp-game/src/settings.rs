@@ -399,8 +399,9 @@ impl Ours {
     /// What it is if nothing is chosen.
     pub const fn usual(self) -> &'static str {
         match self {
-            Self::DolbyVision | Self::SteadyLight | Self::RawHistory | Self::RawShow => "off",
-            Self::RawSmooth => "50%",
+            Self::DolbyVision | Self::SteadyLight | Self::RawShow => "off",
+            Self::RawHistory => "16",
+            Self::RawSmooth => "100%",
             Ours::PadFirstPerson | Ours::AntiLag2 => "off",
             Ours::Adapter => "Windows' choice",
             Ours::DarkTitle => "auto",

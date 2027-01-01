@@ -35,8 +35,6 @@ cbuffer Set : register(b0) {
     uint min_alike;
     /// Water's. So much of a grainy place on satin and rougher surfaces is what the pixels alike around it have on average (0: nothing).
     float calm;
-    /// Water's. How rough a surface is where that begins; it is whole 0.1 further on.
-    float calm_from;
 };
 static const float max_rough_diff = 0.1;
 Texture2D<float4> samples : register(t0);
@@ -253,9 +251,7 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
     float sum_w2 = 0.0;
     float cnt_w2 = 0.0;
     // Below 0.1 a surface is a mirror, and what is sharp in it is so in truth. From 0.2 on what it mirrors is spread wider than these pixels.
-    // (`calm_from` is 0.1 unless it is asked for less: polished tiles lie below. There fewer pixels count, for their reflection is sharper.)
-    float satin = calm * smoothstep(calm_from, calm_from + 0.1, r0);
-    float narrow = lerp(0.5, 0.125, saturate(r0 / 0.1));
+    float satin = calm * smoothstep(0.1, 0.2, r0);
     float near = 0.0;
     float2 near_w = 0.0;
     float2 near_y = 0.0;
@@ -275,7 +271,7 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 dtid : SV
             cnt_w2 += 1.0;
             [branch] if (satin > 0.0) {
                 uint at = ny * 32u + nx;
-                float g = exp(-narrow * float(dx * dx + dy * dy));
+                float g = exp(-0.125 * float(dx * dx + dy * dy));
                 float w1n = 1.0 / (1.0 + s1 * tile_yr[at].x);
                 float y = tile_yr[at].x * w1n * w2n;
                 near += g;

@@ -250,7 +250,6 @@ fn even_light_stays_as_bright_as_the_scales_say() {
                 rough: ROUGH,
                 alike: ALIKE,
                 calm: CALM,
-                calm_from: CALM_FROM,
             };
             gpu.run(|list| energy(&gpu.device, list, &what).unwrap());
             let got = outputs.each_ref().map(|t| words(&gpu, t, size));
@@ -317,7 +316,6 @@ fn an_endless_sample_is_no_white_dot_on_any_way_out() {
             rough: 1.0,
             alike: 0,
             calm: 0.0,
-            calm_from: CALM_FROM,
         };
         gpu.run(|list| energy(&gpu.device, list, &what).unwrap());
         words(&gpu, &output, size)
@@ -362,7 +360,7 @@ fn grain_on_satin_is_evened_out_and_a_mirror_stays_as_it_is() {
     let rays = all_of(&gpu, size, WORDS, &RAY.to_le_bytes());
     let exposure = all_of(&gpu, [1, 1], DXGI_FORMAT_R32_FLOAT, &1f32.to_le_bytes());
     let scales = buffer(&gpu, &[1f32, 1.0].map(f32::to_le_bytes).concat());
-    let run_from = |rough: u8, weigh: f32, calm: f32, calm_from: f32| {
+    let run = |rough: u8, weigh: f32, calm: f32| {
         let mut frame = vec![0u8; 0x1a0];
         for (at, v) in [(0x190, weigh), (0x90, weigh.max(1e-6)), (0x74, 8.0)] {
             frame[at..at + 4].copy_from_slice(&v.to_le_bytes());
@@ -383,12 +381,10 @@ fn grain_on_satin_is_evened_out_and_a_mirror_stays_as_it_is() {
             rough: ROUGH,
             alike: ALIKE,
             calm,
-            calm_from,
         };
         gpu.run(|list| energy(&gpu.device, list, &what).unwrap());
         words(&gpu, &output, size)
     };
-    let run = |rough: u8, weigh: f32, calm: f32| run_from(rough, weigh, calm, CALM_FROM);
     // The green of the inner pixels: mean, and how far they are from it on average.
     let of = |words: &[u32]| {
         let light: Vec<f64> = words.iter().enumerate().filter(|(i, _)| {
@@ -405,16 +401,6 @@ fn grain_on_satin_is_evened_out_and_a_mirror_stays_as_it_is() {
         assert!(now.1 < 0.35 * before.1, "far less grain: {before:?}, {now:?}");
         // Water, glass and polished paint.
         assert!(run(0x14, weigh, CALM) == run(0x14, weigh, 0.0));
-        // Polished tiles, once they are asked for; a perfect mirror never.
-        let [before, now] = [0.0, CALM].map(|calm| of(&run_from(0x14, weigh, calm, 0.0)));
-        assert!((now.0 / before.0 - 1.0).abs() < 0.08, "as bright as it was: {before:?}, {now:?}");
-        assert!(now.1 < 0.6 * before.1, "less grain: {before:?}, {now:?}");
-        assert!(run_from(0, weigh, CALM, 0.0) == run_from(0, weigh, 0.0, 0.0));
-        // Asked for on all: the smoothest there is, too.
-        let [before, now] = [0.0, CALM].map(|calm| of(&run_from(0, weigh, calm, -0.1)));
-        println!("a mirror, weighed {weigh}: before {before:?}, now {now:?}");
-        assert!((now.0 / before.0 - 1.0).abs() < 0.08, "as bright as it was: {before:?}, {now:?}");
-        assert!(now.1 < 0.6 * before.1, "less grain: {before:?}, {now:?}");
     }
     assert!(gpu.complaints().is_empty(), "{:?}", gpu.complaints());
 }
@@ -425,15 +411,6 @@ fn how_much_grain_is_evened_out() {
     for wrong in ["-1", "1.5", "nan", "much"] {
         let (v, why) = calm_from(Some(wrong));
         assert!(v == CALM && why.unwrap().contains(wrong));
-    }
-}
-
-#[test]
-fn where_evening_out_begins() {
-    assert_eq!([None, Some(" "), Some("0"), Some(" 0.03 "), Some("-0.1"), Some("1")].map(calm_from_rough), [CALM_FROM, CALM_FROM, 0.0, 0.03, -0.1, 1.0].map(|v| (v, None)));
-    for wrong in ["-1", "1.5", "nan", "off"] {
-        let (v, why) = calm_from_rough(Some(wrong));
-        assert!(v == CALM_FROM && why.unwrap().contains(wrong));
     }
 }
 
@@ -500,7 +477,6 @@ fn rough_surfaces_keep_the_engines_own() {
             rough,
             alike: 0,
             calm: 0.0,
-            calm_from: CALM_FROM,
         };
         gpu.run(|list| energy(&gpu.device, list, &what).unwrap());
         for got in outputs.each_ref().map(|t| words(&gpu, t, size)) {
@@ -547,7 +523,6 @@ fn small_things_keep_the_engines_own() {
             rough: ROUGH,
             alike,
             calm: 0.0,
-            calm_from: CALM_FROM,
         };
         gpu.run(|list| energy(&gpu.device, list, &what).unwrap());
         let got = words(&gpu, &outputs[0], size);
@@ -714,7 +689,6 @@ fn light_is_gathered_over_pictures_and_let_go() {
             rough: ROUGH,
             alike: ALIKE,
             calm: 0.0,
-            calm_from: CALM_FROM,
         };
         let more = Gather { depth: (&depth, DXGI_FORMAT_R32_FLOAT), far, view: view_from(x), turn, most: 16, smooth: smooth.get(), show };
         gpu.run(|list| gather(&gpu.device, list, &what, &more).unwrap());

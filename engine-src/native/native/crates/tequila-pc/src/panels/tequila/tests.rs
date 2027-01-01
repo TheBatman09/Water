@@ -586,8 +586,8 @@ fn native_visual_controls_preview_cancel_and_save_independently() {
         ("nr_color_tone", menu::LEFT, "95%"),
         ("nr_passes", menu::RIGHT, "2"),
         ("sharper_textures", menu::RIGHT, "on"),
-        ("raw_history", menu::RIGHT, "2"),
-        ("raw_history_smoothing", menu::RIGHT, "60%"),
+        ("raw_history", menu::RIGHT, "20"),
+        ("raw_history_smoothing", menu::LEFT, "90%"),
         ("raw_history_colors", menu::RIGHT, "off"),
     ] {
         let page = menu::page_of_key(key).unwrap();

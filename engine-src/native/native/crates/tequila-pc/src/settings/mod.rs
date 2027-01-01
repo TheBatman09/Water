@@ -780,8 +780,8 @@ fn tell_ours(what: Ours, value: Option<f64>) {
             crate::engine::cutscene_bars::show(value != Some(0.0));
         }
         Ours::HdrBrightness => crate::render::hdr::set_brightness(value.unwrap_or(1.0) as f32),
-        Ours::RawHistory => crate::render::raw::ask_history(value.unwrap_or(0.0) as u32),
-        Ours::RawSmooth => crate::render::raw::ask_smoothing(value.unwrap_or(0.5)),
+        Ours::RawHistory => crate::render::raw::ask_history(value.unwrap_or(16.0) as u32),
+        Ours::RawSmooth => crate::render::raw::ask_smoothing(value.unwrap_or(1.0)),
         Ours::RawShow => crate::render::raw::ask_show(value == Some(1.0)),
         Ours::DolbyVision => crate::render::hdr::dolby::set(crate::render::hdr::dolby::Mode::of(value)),
         Ours::HdrPeak => crate::render::hdr::set_peak(value.unwrap_or(0.0) as f32),

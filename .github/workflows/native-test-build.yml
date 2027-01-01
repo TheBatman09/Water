@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  TAG: v0.5.0-gather.10
+  TAG: v0.5.0-gather.11
   CARGO_TERM_COLOR: never
 
 defaults:
@@ -100,13 +100,11 @@ jobs:
           Unofficial test build of Water 0.5.0's **Native mode** alone. Not yet tried in the game.
 
           **What is new:** three rows in F10, Ray Tracing, below Max Ray Tracing. They count at once and are kept in `settings.ini`.
-          - **Reflection Accumulation** (off, 2 to 64 frames; off at first): blends the reflections of solid things over so many frames, against grain. More is cleaner, but may leave trails. It takes more card memory (about 65 MB at 1920x1080 before upscaling).
-          - **Reflection Smoothing** (0 to 100%; 50% at first): evens out the still grain that the accumulation leaves. More is smoother, but softer. It does nothing while the accumulation is off.
+          - **Reflection Accumulation** (off, 2 to 64 frames; 16 at first): blends the reflections of solid things over so many frames, against grain. More is cleaner, but may leave trails. It takes more card memory (about 65 MB at 1920x1080 before upscaling).
+          - **Reflection Smoothing** (0 to 100%; 100% at first): evens out the still grain that the accumulation leaves. More is smoother, but softer. It does nothing while the accumulation is off.
           - **Reflection Accumulation Colors**: for finding faults. See below for what they mean.
 
-          **New in this build:** **Reflection Smoothing** does more where few frames are accumulated, as in motion: it reaches further (up to 13x13 pixels, not 7x7), and no longer darkens the reflection there. Reflections are softer while you move. It also holds single pixels that are far brighter than all around them to the brightest of those; very small highlights may be less bright. At 0% both are off. No more frames are blended than before, so this should add no trails.
-
-          **Since gather.8:** pixels that want a ray and get none are no longer left black, and the test colours show in violet where nothing is accumulated. The accumulation itself is that of gather.3, without the trails of gather.4 to gather.7.
+          **New in this build:** Reflection Accumulation is 16 and Reflection Smoothing 100% unless you choose otherwise; what you chose before stays. `LARP_RR_RAW_CALM_FROM` is gone: it did not help. The picture is that of gather.10 with the same values.
 
           **To use it** (Water 0.5.0 is needed):
           1. Close the game and the launcher, and keep a copy of `engine\water-native.exe`.
