@@ -114,6 +114,12 @@ bool traced(uint2 p) {
     return word != 0xffffffffu && (word & 0x20000000u) == 0u;
 }
 
+// A ray was wanted here and is not there: there were more than the engine traces in a picture. raw_energy.hlsl leaves such a pixel black.
+bool missing(uint2 p) {
+    uint word = rays[(flags & HALF_RAYS) != 0u ? p >> 1 : p];
+    return word != 0xffffffffu && (word & 0xa0000000u) == 0xa0000000u;
+}
+
 float distance_of(float depth) {
     float z = depth_scale / (depth + depth_bias);
     return depth > 0.0 && isfinite(z) && z > 0.0 ? z : 0.0;
@@ -171,7 +177,15 @@ float3 evened(uint2 p, uint4 h, float count) {
 void lay(uint2 p) {
     uint4 h = gathered[p];
     float count = count_of(h.y);
-    if (count <= 0.0 || !traced(p)) return;
+    if ((flags & SHOW) != 0u && count <= 0.0) {
+        // Violet: nothing is gathered here; what there is comes from elsewhere.
+        float3 violet = dot(unpack_rgb9e5(lit[p]), LUMA) * float3(2.0, 0.0, 2.0);
+        uint word = pack_title_rgb9e5(violet);
+        lit[p] = word;
+        if ((flags & TWO) != 0u) second_lit[p] = word;
+        return;
+    }
+    if (count <= 0.0 || !(traced(p) || missing(p))) return;
     float3 light = light_of(h);
     [branch] if (smooth > 0.0) light = evened(p, h, count);
     if ((flags & SHOW) != 0u) {
@@ -238,12 +252,16 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
 
     // How bright it is around here now, and how uneven.
     float3 sums = 0.0;
+    float3 around = 0.0;
     int x, y;
     [loop] for (y = -3; y <= 3; ++y) {
         [loop] for (x = -3; x <= 3; ++x) {
             int at = middle + y * SIDE + x;
             float bright = tile_light[at].a;
-            if (bright >= 0.0 && alike(tile_face[at], n, rough)) sums += float3(1.0, bright, bright * bright);
+            if (bright >= 0.0 && alike(tile_face[at], n, rough)) {
+                sums += float3(1.0, bright, bright * bright);
+                around += tile_light[at].rgb;
+            }
         }
     }
 
@@ -338,6 +356,10 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
     if (own.a >= 0.0) {
         count = min(count, float(most) - 1.0) + 1.0;
         light = lerp(light, own.rgb, rcp(count));
+    } else if (count <= 0.0 && sums.x > 0.0 && missing(p)) {
+        // No ray, and nothing from before: what those around it found is better than black.
+        light = around / sums.x;
+        count = 1.0;
     }
     uint3 half_light = f32tof16(min(light, 65000.0));
     gather[p] = uint4(half_light.r | (half_light.g << 16), half_light.b | (min(uint(count * 4.0 + 0.5), 255u) << 16) | (min(uint(uneven * 16.0 + 0.5), 255u) << 24), face, f32tof16(z) | (scale_bits << 16));

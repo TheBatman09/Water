@@ -788,6 +788,17 @@ fn light_is_gathered_over_pictures_and_let_go() {
     }
     smooth.set(0.0);
 
+    // More rays are wanted than are traced: a third of the pixels, others in each picture, have none and come black. None stays so.
+    for now in [0u32, 30] {
+        let mut past = None;
+        for now in now..now + 6 {
+            let gone = |i: u32| chance(i, now + 900).is_multiple_of(3);
+            let words: Vec<[u8; 4]> = (0..count as u32).map(|i| if gone(i) { FILLED } else { RAY }.to_le_bytes()).collect();
+            rays.replace(tex(&gpu, size, WORDS, &words.iter().map(|w| &w[..]).collect::<Vec<_>>()));
+            let got = step(&mut past, &|i| if gone(i) { 0 } else { FOUR }, &mirror, now.into(), 0.0, 1.0, Some(&far), false);
+            assert!(got.iter().all(|&w| (light_of(w) - 4.0).abs() < 0.05), "picture {now}: {:?}", got.iter().map(|&w| light_of(w)).fold(f64::MAX, f64::min));
+        }
+    }
     // Where there are only probes nothing is touched, nor where nothing was traced for want of rays.
     for word in [NONE, FILLED] {
         rays.replace(all_of(&gpu, size, WORDS, &word.to_le_bytes()));
