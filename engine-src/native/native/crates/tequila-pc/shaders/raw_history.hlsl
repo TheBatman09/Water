@@ -49,7 +49,6 @@ static const float3 LUMA = float3(0.2125, 0.7154, 0.0721);
 #define SIDE 14
 groupshared float4 tile_light[SIDE * SIDE]; // and how bright; less than nought: no ray
 groupshared uint tile_face[SIDE * SIDE];
-groupshared uint tile_kind[SIDE * SIDE];
 
 uint pack_title_rgb9e5(float3 color) {
     color = float3(color.r > 0.0 ? min(color.r, 65408.0) : 0.0,
@@ -93,27 +92,26 @@ float rough_of(uint face) {
     return float(face >> 24) / 255.0;
 }
 
-// What is told apart: how far the roughness may differ, and how much two normals have to agree. Brushed, ribbed or embossed metal faces another way in
-// every pixel, and in every picture too as the camera's place in the pixel changes: with one measure for all it would be like nothing around it, nor like
-// itself a picture ago. So a surface may differ from itself by as much as it does from one pixel to the next.
-static const float2 EVEN = float2(0.1, 0.9);
-
-float2 loosened(float2 limits, uint face, float3 n, float rough) {
-    return float2(max(limits.x, min(abs(rough_of(face) - rough) + 0.05, 0.3)), min(limits.y, max(dot(decode_normal(face), n) - 0.1, 0.5)));
-}
-
 bool alike(uint face, float3 n, float rough, float2 limits) {
     return abs(rough_of(face) - rough) <= limits.x && dot(decode_normal(face), n) >= limits.y;
 }
 
-// Satin and matte things have a ray in some pixels and the light of a probe in the others, by a throw of dice in every pixel and picture
-// (CS_GenerateMaterialMasks). What evened that out is gone with Max Ray Tracing. So the light of both is gathered, where both are.
-#define NOTHING 0u
-#define RAY 1u
-#define PROBE 2u
-uint kind_of(uint2 p) {
+// What is told apart: how far the roughness may differ, and how much two normals have to agree.
+static const float2 EVEN = float2(0.1, 0.9);
+
+bool alike(uint face, float3 n, float rough) {
+    return alike(face, n, rough, EVEN);
+}
+
+// Brushed, ribbed or embossed metal faces another way in every pixel. Where light is evened out within a picture, a surface may differ from itself by as
+// much as it does from one pixel to the next. (Never where the picture before is looked at: that left trails.)
+float2 loosened(float2 limits, uint face, float3 n, float rough) {
+    return float2(max(limits.x, min(abs(rough_of(face) - rough) + 0.05, 0.3)), min(limits.y, max(dot(decode_normal(face), n) - 0.1, 0.5)));
+}
+
+bool traced(uint2 p) {
     uint word = rays[(flags & HALF_RAYS) != 0u ? p >> 1 : p];
-    return word == 0xffffffffu ? PROBE : (word & 0x20000000u) == 0u ? RAY : NOTHING;
+    return word != 0xffffffffu && (word & 0x20000000u) == 0u;
 }
 
 float distance_of(float depth) {
@@ -127,16 +125,6 @@ float2 ndc_of(float2 p) {
 
 float3 to_old(float4 v) {
     return float3(dot(old_right, v), dot(old_up, v), dot(old_back, v));
-}
-
-// Where in the picture before a place in its camera's space was; false: behind it.
-bool place(float3 there, out float2 at) {
-    at = 0.0;
-    if (!(there.z < -0.0001)) return false;
-    at = (there.xy * old_lens / -there.z * float2(0.5, -0.5) + 0.5) * float2(width, height) - 0.5;
-    // (What stands still is not smeared by the last digits.)
-    at = all(abs(at - round(at)) < 0.02) ? round(at) : at;
-    return all(isfinite(at));
 }
 
 float3 light_of(uint4 h) {
@@ -183,7 +171,7 @@ float3 evened(uint2 p, uint4 h, float count) {
 void lay(uint2 p) {
     uint4 h = gathered[p];
     float count = count_of(h.y);
-    if (count <= 0.0 || kind_of(p) == NOTHING) return;
+    if (count <= 0.0 || !traced(p)) return;
     float3 light = light_of(h);
     [branch] if (smooth > 0.0) light = evened(p, h, count);
     if ((flags & SHOW) != 0u) {
@@ -222,18 +210,15 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
         int2 q = base + int2(i % SIDE, i / SIDE);
         float4 light = float4(0.0, 0.0, 0.0, -1.0);
         uint face = 0u;
-        uint kind = NOTHING;
         if (all(q >= 0) && all(q < int2(width, height))) {
             face = face_at(q);
-            kind = kind_of(q);
-            if (kind != NOTHING) {
+            if (traced(q)) {
                 light.rgb = unpack_rgb9e5(lit[q]);
                 light.a = dot(light.rgb, LUMA);
             }
         }
         tile_light[i] = light;
         tile_face[i] = face;
-        tile_kind[i] = kind;
     }
     GroupMemoryBarrierWithGroupSync();
     if (!inside) return;
@@ -251,31 +236,14 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
     float3 n = decode_normal(face);
     float rough = rough_of(face);
 
-    int x, y;
-    float2 limits = EVEN;
-    [loop] for (y = -1; y <= 1; ++y) {
-        [loop] for (x = -1; x <= 1; ++x) {
-            if (all(int2(p) + int2(x, y) >= 0) && all(int2(p) + int2(x, y) < int2(width, height))) limits = loosened(limits, tile_face[middle + y * SIDE + x], n, rough);
-        }
-    }
-
-    // Whether there are rays and probes around here, on the same thing.
-    uint kinds = NOTHING;
-    [loop] for (y = -3; y <= 3; ++y) {
-        [loop] for (x = -3; x <= 3; ++x) {
-            int at = middle + y * SIDE + x;
-            if (alike(tile_face[at], n, rough, limits)) kinds |= tile_kind[at];
-        }
-    }
-    bool mixed = kinds == (RAY | PROBE);
-
     // How bright it is around here now, and how uneven.
     float3 sums = 0.0;
+    int x, y;
     [loop] for (y = -3; y <= 3; ++y) {
         [loop] for (x = -3; x <= 3; ++x) {
             int at = middle + y * SIDE + x;
             float bright = tile_light[at].a;
-            if (bright >= 0.0 && (mixed || tile_kind[at] == RAY) && alike(tile_face[at], n, rough, limits)) sums += float3(1.0, bright, bright * bright);
+            if (bright >= 0.0 && alike(tile_face[at], n, rough)) sums += float3(1.0, bright, bright * bright);
         }
     }
 
@@ -297,7 +265,7 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
             const int2 cross[4] = { int2(-2, 0), int2(2, 0), int2(0, -2), int2(0, 2) };
             [loop] for (uint c = 0u; c < 4u; ++c) {
                 uint other = tile_face[middle + cross[c].y * SIDE + cross[c].x];
-                if (alike(other, n, rough, limits)) flat = min(flat, dot(decode_normal(other), n));
+                if (alike(other, n, rough)) flat = min(flat, dot(decode_normal(other), n));
             }
             float mirror = smoothstep(0.98, 0.998, flat) * (1.0 - saturate((rough - 0.45) / 0.2));
             float along = length(ray);
@@ -306,7 +274,7 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
             [loop] for (y = -1; y <= 1; ++y) {
                 [loop] for (x = -1; x <= 1; ++x) {
                     int2 q = int2(p) + int2(x, y);
-                    if (any(q < 0) || any(q >= int2(width, height)) || !alike(tile_face[middle + y * SIDE + x], n, rough, limits)) continue;
+                    if (any(q < 0) || any(q >= int2(width, height)) || !alike(tile_face[middle + y * SIDE + x], n, rough)) continue;
                     float far = far_in[q].x;
                     if (!isfinite(far) || far == 0.0) continue;
                     sum += far < 0.0 || far >= 65504.0 ? 0.0 : rcp(z + far / along);
@@ -315,13 +283,16 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
             }
             if (found > 0.0) k = lerp(near, sum / found, mirror);
         }
-        float2 at;
-        float3 surface = to_old(float4(ray * z, 1.0));
-        float3 facing = to_old(float4(dot(n, right), dot(n, up), dot(n, back), 0.0));
-        float scale = f16tof32(scale_bits);
-        // (Where that is not found nothing stands in for it: what the surface itself had is another place's reflection, and trails.)
-        [branch] if (place(to_old(float4(ray, k)), at)) {
+        float3 there = to_old(float4(ray, k));
+        [branch] if (there.z < -0.0001) {
+            float2 at = (there.xy * old_lens / -there.z * float2(0.5, -0.5) + 0.5) * float2(width, height) - 0.5;
+            // (What stands still is not smeared by the last digits.)
+            at = all(abs(at - round(at)) < 0.02) ? round(at) : at;
             speed = length(at - float2(p));
+            float3 surface = to_old(float4(ray * z, 1.0));
+            float3 facing = float3(dot(n, right), dot(n, up), dot(n, back));
+            facing = to_old(float4(facing, 0.0));
+            float scale = f16tof32(scale_bits);
             float2 part = frac(at);
             int2 corner = int2(floor(clamp(at, -2.0, 65536.0)));
             float weight = 0.0;
@@ -333,7 +304,7 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
                 uint4 h = past[q];
                 float hz = f16tof32(h.w);
                 float n_h = count_of(h.y);
-                if (!(hz > 0.0) || !(n_h > 0.0) || !alike(h.z, n, rough, limits)) continue;
+                if (!(hz > 0.0) || !(n_h > 0.0) || !alike(h.z, n, rough)) continue;
                 // It has to lie in the plane of this one.
                 float3 was = float3(ndc_of(q) / old_lens, -1.0) * hz;
                 if (abs(dot(was - surface, facing)) > 0.02 + 0.03 * z) continue;
@@ -356,18 +327,15 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
         // no change: there it goes with its age alone.
         float bright = dot(light, LUMA);
         if (sums.x > 0.0 && bright > 0.0) {
-            // (A few pixels do not say what is usual here.)
-            float gone = 0.25 / (1.0 + uneven * uneven) * saturate((sums.x - 1.0) / 8.0);
+            float gone = 0.25 / (1.0 + uneven * uneven);
             light *= lerp(bright, clamp(bright, mean - spread, mean + spread), gone) / bright;
         }
     }
     uneven = count > 0.0 ? (mean > 0.0 ? lerp(uneven, uneven_now, 0.125) : uneven) : uneven_now;
-    // The faster it moves, the less the past is worth. (More of it left trails, and no less grain that a player could see.)
+    // The faster it moves, the less the past is worth.
     count = min(count, max(float(most) / (1.0 + 0.25 * speed), 1.0));
     float4 own = tile_light[middle];
-    // (A probe's light alone stays as it is, unless rays were gathered here before.)
-    uint own_kind = tile_kind[middle];
-    if (own.a >= 0.0 && (own_kind == RAY || mixed || count > 0.0)) {
+    if (own.a >= 0.0) {
         count = min(count, float(most) - 1.0) + 1.0;
         light = lerp(light, own.rgb, rcp(count));
     }
