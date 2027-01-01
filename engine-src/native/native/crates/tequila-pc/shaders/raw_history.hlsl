@@ -137,6 +137,14 @@ float3 light_of(uint4 h) {
     return float3(f16tof32(h.x), f16tof32(h.x >> 16), f16tof32(h.y));
 }
 
+// What was gathered at `q`, and 1 if it is the same thing; else nought.
+float4 like(int2 q, float z, float3 n, float rough, float2 limits) {
+    if (any(q < 0) || any(q >= int2(width, height))) return 0.0;
+    uint4 o = gathered[q];
+    if (count_of(o.y) <= 0.0 || abs(f16tof32(o.w) - z) > 0.02 + 0.1 * z || !alike(o.z, n, rough, limits)) return 0.0;
+    return float4(light_of(o), 1.0);
+}
+
 // What is left of the grain stands nearly still, and Ray Reconstruction takes it for something that is there. So it is evened out with the pixels
 // alike around, as far as they differ by no more than so many pictures leave: what differs by more is what is mirrored. The history keeps it as it was.
 float3 evened(uint2 p, uint4 h, float count) {
@@ -150,26 +158,35 @@ float3 evened(uint2 p, uint4 h, float count) {
         uint4 o = gathered[q];
         if (count_of(o.y) > 0.0 && abs(f16tof32(o.w) - z) <= 0.02 + 0.1 * z) limits = loosened(limits, o.z, n, rough);
     }
-    float4 near[49]; // and its weight by place alone; 0: another thing
-    float2 around = 0.0;
-    [loop] for (int i = 0; i < 49; ++i) {
-        int2 by = int2(i % 7, i / 7) - 3;
-        int2 q = int2(p) + by;
-        near[i] = 0.0;
-        if (any(q < 0) || any(q >= int2(width, height))) continue;
-        uint4 o = gathered[q];
-        float oz = f16tof32(o.w);
-        if (count_of(o.y) <= 0.0 || abs(oz - z) > 0.02 + 0.1 * z || !alike(o.z, n, rough, limits)) continue;
-        near[i] = float4(light_of(o), exp(-float(dot(by, by)) / 6.48));
-        if (all(abs(by) <= 1)) around += float((2 - abs(by.x)) * (2 - abs(by.y))) * float2(1.0, dot(near[i].rgb, LUMA));
+    // Where few pictures count, as in motion, more of what is around has to do: it reaches further, and what is right beside is not trusted to say how
+    // bright it is here (with one ray for a pixel it is black or white). It is softer there, and no longer darker.
+    float few = saturate((5.0 - count) / 4.0);
+    int reach = int(3.5 + 3.0 * saturate((9.0 - count) / 8.0));
+    float narrow = rcp(0.72 * float(reach * reach));
+    float2 beside = 0.0;
+    float2 wide = 0.0;
+    int x, y;
+    [loop] for (y = -reach; y <= reach; ++y) {
+        [loop] for (x = -reach; x <= reach; ++x) {
+            float4 o = like(int2(p) + int2(x, y), z, n, rough, limits);
+            if (o.a <= 0.0) continue;
+            float2 one = float2(1.0, dot(o.rgb, LUMA));
+            wide += exp(-float(x * x + y * y) * narrow) * one;
+            if (abs(x) <= 1 && abs(y) <= 1) beside += float((2 - abs(x)) * (2 - abs(y))) * one;
+        }
     }
-    float middle = around.x > 0.0 ? around.y / around.x : 0.0;
-    float grain = 2.0 * smooth * uneven_of(h.y) * middle / sqrt(count);
+    if (!(beside.x > 0.0) || !(wide.x > 0.0)) return own;
+    float middle = lerp(beside.y / beside.x, wide.y / wide.x, few);
+    float grain = 2.0 * smooth * uneven_of(h.y) * middle / sqrt(count) * (1.0 + 5.0 * few);
     if (!(grain > 0.0)) return own;
     float4 sum = 0.0;
-    [loop] for (int j = 0; j < 49; ++j) {
-        float off = (dot(near[j].rgb, LUMA) - middle) / grain;
-        sum += near[j].w * exp(-0.5 * min(off * off, 100.0)) * float4(near[j].rgb, 1.0);
+    [loop] for (y = -reach; y <= reach; ++y) {
+        [loop] for (x = -reach; x <= reach; ++x) {
+            float4 o = like(int2(p) + int2(x, y), z, n, rough, limits);
+            if (o.a <= 0.0) continue;
+            float off = (dot(o.rgb, LUMA) - middle) / grain;
+            sum += exp(-float(x * x + y * y) * narrow - 0.5 * min(off * off, 100.0)) * o;
+        }
     }
     return sum.a > 1e-6 ? lerp(own, sum.rgb / sum.a, saturate(2.0 * smooth)) : own;
 }
@@ -353,6 +370,25 @@ void main(uint3 gid : SV_GroupID, uint3 gtid : SV_GroupThreadID, uint3 id : SV_D
     // The faster it moves, the less the past is worth.
     count = min(count, max(float(most) / (1.0 + 0.25 * speed), 1.0));
     float4 own = tile_light[middle];
+    // A spark: one ray that met far more light than any around it. Gathered, it would stay for as many pictures. It is as bright as the brightest beside it.
+    [branch] if (smooth > 0.0 && own.a > 0.0) {
+        float2 limits = EVEN;
+        [loop] for (y = -1; y <= 1; ++y) {
+            [loop] for (x = -1; x <= 1; ++x) {
+                uint other = tile_face[middle + y * SIDE + x];
+                if (other != 0u) limits = loosened(limits, other, n, rough);
+            }
+        }
+        float brightest = 0.0;
+        float others = 0.0;
+        [loop] for (int i = 0; i < 49; ++i) {
+            int at = middle + (i / 7 - 3) * SIDE + i % 7 - 3;
+            if (at == middle || tile_light[at].a < 0.0 || !alike(tile_face[at], n, rough, limits)) continue;
+            brightest = max(brightest, tile_light[at].a);
+            others += 1.0;
+        }
+        if (others >= 12.0 && own.a > brightest) own.rgb *= lerp(1.0, brightest / own.a, saturate(2.0 * smooth));
+    }
     if (own.a >= 0.0) {
         count = min(count, float(most) - 1.0) + 1.0;
         light = lerp(light, own.rgb, rcp(count));

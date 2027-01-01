@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 env:
-  TAG: v0.5.0-gather.9
+  TAG: v0.5.0-gather.10
   CARGO_TERM_COLOR: never
 
 defaults:
@@ -104,9 +104,9 @@ jobs:
           - **Reflection Smoothing** (0 to 100%; 50% at first): evens out the still grain that the accumulation leaves. More is smoother, but softer. It does nothing while the accumulation is off.
           - **Reflection Accumulation Colors**: for finding faults. See below for what they mean.
 
-          **New in this build:** pixels that want a ray and get none, because there are more than the game traces in a frame, were left black with Max Ray Tracing. With the accumulation on they get what was there before, or what the pixels around them found. The test colours show one more thing: violet, where nothing is accumulated because the light there is not a traced ray's.
+          **New in this build:** **Reflection Smoothing** does more where few frames are accumulated, as in motion: it reaches further (up to 13x13 pixels, not 7x7), and no longer darkens the reflection there. Reflections are softer while you move. It also holds single pixels that are far brighter than all around them to the brightest of those; very small highlights may be less bright. At 0% both are off. No more frames are blended than before, so this should add no trails.
 
-          **Since gather.8:** the accumulation itself is that of gather.3, without the trails of gather.4 to gather.7.
+          **Since gather.8:** pixels that want a ray and get none are no longer left black, and the test colours show in violet where nothing is accumulated. The accumulation itself is that of gather.3, without the trails of gather.4 to gather.7.
 
           **To use it** (Water 0.5.0 is needed):
           1. Close the game and the launcher, and keep a copy of `engine\water-native.exe`.

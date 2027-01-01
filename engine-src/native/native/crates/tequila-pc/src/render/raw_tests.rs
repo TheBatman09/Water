@@ -757,9 +757,34 @@ fn light_is_gathered_over_pictures_and_let_go() {
         assert!((evened.0 / after.0 - 1.0).abs() < 0.15, "as bright: {after:?}, {evened:?}");
     }
 
+    // With a single picture, as in motion, there is far less grain too, and it is hardly darker.
+    smooth.set(0.5);
+    for (one_of, most_left, least_light) in [(2, 0.2, 0.9), (16, 0.25, 0.65)] {
+        let (mut before, mut after) = ((0.0, 0.0), (0.0, 0.0));
+        for now in 0..8u32 {
+            let grain = |i: u32| if chance(i, now + 500).is_multiple_of(one_of) { FOUR } else { 0 };
+            let got = of(&step(&mut None, &grain, &mirror, now.into(), 0.0, 1.0, Some(&far), false));
+            let raw = of(&(0..count as u32).map(grain).collect::<Vec<_>>());
+            before = (before.0 + raw.0 / 8.0, before.1 + raw.1 / 8.0);
+            after = (after.0 + got.0 / 8.0, after.1 + got.1 / 8.0);
+        }
+        println!("one picture, one of {one_of}: before {before:?}, now {after:?}");
+        assert!(after.1 < most_left * before.1, "less grain: {before:?}, {after:?}");
+        assert!(after.0 > least_light * before.0 && after.0 < 1.1 * before.0, "as bright: {before:?}, {after:?}");
+    }
+    // A spark alone among even light is no brighter than what is around it, in any picture; without evening out it is as it came.
+    let spark = |i: u32| if i % 64 % 16 == 8 && i / 64 % 16 == 8 { 0xb402_0100 } else { ONE };
+    let mut past = None;
+    for now in 0..4 {
+        let got = step(&mut past, &spark, &mirror, now, 0.0, 1.0, Some(&far), false);
+        assert!(got.iter().all(|&w| (light_of(w) - 1.0).abs() < 0.05), "picture {now}: {:?}", got.iter().map(|&w| light_of(w)).fold(0.0, f64::max));
+    }
+    smooth.set(0.0);
+    assert!((light_of(step(&mut None, &spark, &mirror, 0, 0.0, 1.0, Some(&far), false)[8 * 64 + 8]) - 64.0).abs() < 0.1);
+
     // Brushed metal: every pixel faces another way, up to 23 degrees off, and another one in each picture. Little of the pictures before counts there,
     // but it is evened out as one surface.
-    for (part, moves, most_left) in [(0.5, 0u32, 0.4)] {
+    for (part, moves, most_left) in [(0.5, 0u32, 0.4), (0.5, 4, 0.4)] {
         smooth.set(part);
         let mut past = None;
         let (mut before, mut after) = ((0.0, 0.0), (0.0, 0.0));
