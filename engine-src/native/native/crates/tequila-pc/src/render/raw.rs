@@ -115,7 +115,10 @@ fn alike_from(said: Option<&str>) -> (u32, Option<String>) {
 
 /// So much of a grainy place in what a satin surface mirrors is the mean of the pixels alike around it (`shaders/raw_energy.hlsl`). The rest is left to
 /// the one ray, so that Ray Reconstruction sees that something is still uncertain there.
-const CALM: f32 = 0.85;
+///
+/// None unless it is asked for: what is evened out before Ray Reconstruction sees it is no longer the fine grain it takes away, and a golden elevator door
+/// was full of snow in motion with 0.85, and clean without. 0.85 was made for the grain on a marble wall.
+const CALM: f32 = 0.0;
 
 /// `LARP_RR_RAW_CALM`: 0 to 1 (none: [`CALM`]); 0 or `off` leave every ray as it came. Water's. And what is to be said of it.
 fn calm_from(said: Option<&str>) -> (f32, Option<String>) {

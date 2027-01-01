@@ -32,7 +32,7 @@ Changed for Water:
 - What costs the card work in every frame for a finer picture is off unless asked for: 16 texels for the samplers inside programs (`LARP_PC_STATIC_ANISO=1`). Players of v0.8.2-rc4 had fewer frames. (Ray Reconstruction's guides for water, the card's ray distances and reflection motion were off in Water 0.4.0, too, and are on again as in Tequila.)
 - While Path Tracing Full traces the sun, things come into the ray-traced scene from twice as far, or small ones lose their shadow some 20 m away (`engine/far_objects.rs`; on with 10 GiB of card memory, `LARP_PT_SMALL_SHADOWS=1` or `0`).
 - What Windows moved out of the card is not fetched back by moving all textures at once (`render/files_card.rs`, `fetches_back`, after Darner v2026.12.28.01; `LARP_PC_FETCH_BACK=1`: it is, as in Tequila).
-- With Max Ray Tracing, grain in what satin surfaces mirror is evened out with the pixels alike around it (`shaders/raw_energy.hlsl`; `LARP_RR_RAW_CALM=0` to `1`, 0.85).
+- With Max Ray Tracing, grain in what satin surfaces mirror can be evened out with the pixels alike around it (`shaders/raw_energy.hlsl`; `LARP_RR_RAW_CALM=0` to `1`; off by default).
 - `TEQUILA_TEST_WARP=1` runs the renderer's tests on Windows' software device (`render/testgpu.rs`).
 - A test guards that the card's memory is looked after by default (`render/limit.rs`).
 

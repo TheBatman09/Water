@@ -249,7 +249,7 @@ fn even_light_stays_as_bright_as_the_scales_say() {
                 finite: true,
                 rough: ROUGH,
                 alike: ALIKE,
-                calm: CALM,
+                calm: EVENED,
             };
             gpu.run(|list| energy(&gpu.device, list, &what).unwrap());
             let got = outputs.each_ref().map(|t| words(&gpu, t, size));
@@ -395,19 +395,22 @@ fn grain_on_satin_is_evened_out_and_a_mirror_stays_as_it_is() {
         (mean, (light.iter().map(|l| (l - mean).powi(2)).sum::<f64>() / light.len() as f64).sqrt())
     };
     for weigh in [0.0, 0.05] {
-        let [before, now] = [0.0, CALM].map(|calm| of(&run(0x40, weigh, calm)));
+        let [before, now] = [0.0, EVENED].map(|calm| of(&run(0x40, weigh, calm)));
         println!("weighed {weigh}: before {before:?}, now {now:?}");
         assert!((now.0 / before.0 - 1.0).abs() < 0.08, "as bright as it was: {before:?}, {now:?}");
         assert!(now.1 < 0.35 * before.1, "far less grain: {before:?}, {now:?}");
         // Water, glass and polished paint.
-        assert!(run(0x14, weigh, CALM) == run(0x14, weigh, 0.0));
+        assert!(run(0x14, weigh, EVENED) == run(0x14, weigh, 0.0));
     }
     assert!(gpu.complaints().is_empty(), "{:?}", gpu.complaints());
 }
 
+/// What evens out most of the grain, where it is asked for.
+const EVENED: f32 = 0.85;
+
 #[test]
 fn how_much_grain_is_evened_out() {
-    assert_eq!([None, Some(" "), Some("0"), Some("OFF"), Some(" 0.5 "), Some("1")].map(|said| calm_from(said)), [CALM, CALM, 0.0, 0.0, 0.5, 1.0].map(|v| (v, None)));
+    assert_eq!([None, Some(" "), Some("0"), Some("OFF"), Some(" 0.5 "), Some("1")].map(|said| calm_from(said)), [0.0, 0.0, 0.0, 0.0, 0.5, 1.0].map(|v| (v, None)));
     for wrong in ["-1", "1.5", "nan", "much"] {
         let (v, why) = calm_from(Some(wrong));
         assert!(v == CALM && why.unwrap().contains(wrong));
